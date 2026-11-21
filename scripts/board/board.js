@@ -31,7 +31,9 @@ const post=(p,obj={})=>api(p,{method:'POST',body:JSON.stringify(obj)});
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // The workspace's agent comes from the server (the adapter), so nothing on this page names one.
 const who=()=>S.board?.agent?.label||'the agent';
-const resumeCmd=id=>S.board?.agent?.resume?`${S.board.agent.resume} ${id}`:'';
+// how a past conversation is picked back up: its own `run:` line when `lane sessions` gives one, else the agent's command and its id;
+// a conversation that is opened in an app (`open:`) has no command to copy
+const resumeCmd=s=>s.run||(s.open?'':S.board?.agent?.resume?`${S.board.agent.resume} ${s.id}`:'');
 const api=async(p,o={})=>{
   const body=o.body;
   if(S.plane&&S.plane!=='home'&&p!=='/api/planes')p='/api/w/'+encodeURIComponent(S.plane)+p.slice(4);
@@ -622,7 +624,7 @@ function renderHome(){
           <div class="da"><button class="pri sm" data-mfileit="${esc(f.file)}">${ico('inbox','sm')}File it</button><button class="sm" data-mdrop="${esc(f.file)}">Discard</button></div></div>`).join('')}
         ${drafts.length>4?`<button class="link" data-rail="memory">${drafts.length-4} more in Memory →</button>`:''}</div></section>
     <section class="rsec"><h4>${ico('term','sm')}Recent sessions${sessAll.length?`<span class="hx">history (${sessAll.length})</span>`:''}</h4>
-      ${sess.map(s=>`<button class="s1" data-resume="${esc(s.id)}" title="${resumeCmd(s.id)?`Click to copy: ${esc(resumeCmd(s.id))}`:''}">
+      ${sess.map(s=>`<button class="s1" data-resume="${esc(resumeCmd(s))}" title="${resumeCmd(s)?`Click to copy: ${esc(resumeCmd(s))}`:s.open?`Open it in ${esc(s.open)}`:''}">
         <span class="st">${esc(s.first)}</span><span class="sw">${esc(s.when.slice(5))}</span>
         <span class="sr"><span class="repotag ${repoClass(s.repo)}">${esc(s.repo)}</span> ${s.turns} turns · ${esc(s.id.slice(0,8))}</span></button>`).join('')
         ||'<div class="pempty">None recorded yet.</div>'}</section>
@@ -762,9 +764,12 @@ function openSheet(id){if(id&&id!==S.lane){S.lane=id;S.sheetRaw=null}
 function closeSheet(){$('#sheetwrap').classList.add('hidden')}
 function toggleSheet(){$('#sheetwrap').classList.contains('hidden')?openSheet():closeSheet()}
 function parseSessions(txt){
-  return (txt||'').trim().split('\n').slice(1).map(l=>{
+  const out=[];
+  for(const l of (txt||'').trim().split('\n').slice(1)){
+    const h=/^\s{4,}(run|open): (.+)$/.exec(l);if(h){if(out.length)out[out.length-1][h[1]]=h[2];continue}
     const m=/^\s*(\S+ \S+)\s+(\S{8,})\s+(\d+) turns\s+(.*)$/.exec(l);
-    return m?{when:m[1],id:m[2],turns:+m[3],first:m[4]}:null}).filter(Boolean);
+    if(m)out.push({when:m[1],id:m[2],turns:+m[3],first:m[4]})}
+  return out;
 }
 async function loadSheetRaw(){const w=cur();if(!w)return;S.sheetRaw={id:w.id,html:'<pre class="raw muted">Reading the lane file…</pre>'};renderSheet();
   try{const j=await api(`${laneApi(w.id)}/spec`);S.sheetRaw={id:w.id,html:j.spec?md(j.spec):'<p>No file.</p>'}}
@@ -804,7 +809,7 @@ function renderSheet(){
     <div class="ssec"><h5>${ico('term','sm')}Sessions <span class="q">· past ${esc(who())} conversations in ${esc(inWork?S.repo:w.repos.map(r=>r.repo).join(', '))}</span></h5>
       ${sess.length?sess.map(s=>`<div class="sessc"><div class="top"><span>${esc(s.when)}</span><span class="tn">${s.turns} turns</span></div>
           <div class="tx">${esc(s.first)}</div>
-          ${resumeCmd(s.id)?`<button class="cmdline" data-resume="${esc(s.id)}" title="Copy: ${esc(resumeCmd(s.id))}"><span>${esc(resumeCmd(s.id))}</span>${ico('copy','sm')}</button>`:''}</div>`).join('')
+          ${resumeCmd(s)?`<button class="cmdline" data-resume="${esc(resumeCmd(s))}" title="Copy: ${esc(resumeCmd(s))}"><span>${esc(resumeCmd(s))}</span>${ico('copy','sm')}</button>`:s.open?`<div class="where">Open it in ${esc(s.open)}</div>`:''}</div>`).join('')
         :'<div class="sbox dim">None recorded for this repo.</div>'}</div>
     <div class="ssec"><h5>${ico('file','sm')}The lane file <span class="q">· registry/lanes/${esc(w.id)}.md</span>
       ${raw?'':`<button class="link" onclick="loadSheetRaw()">Show it</button>`}</h5>${raw?`<div class="sbox">${raw}</div>`:''}</div>`;
@@ -1185,7 +1190,7 @@ document.addEventListener('click',e=>{
     if(cr.dataset.repo&&cr.dataset.repo!==S.repo){pickRepo(cr.dataset.repo).then(()=>{const r2=rmem();if(r2)r2.sha=cr.dataset.sha;nav(true);renderFiles();renderStage(true)})}
     else{nav(true);renderFiles();renderStage(true)}return}
   const sn=e.target.closest('#crumb b.link');if(sn){openSheet();return}
-  const rs=e.target.closest('[data-resume]');if(rs){const cmd=resumeCmd(rs.dataset.resume);if(!cmd)return;
+  const rs=e.target.closest('[data-resume]');if(rs){const cmd=rs.dataset.resume;if(!cmd)return;
     navigator.clipboard?.writeText(cmd);toast('ok','Copied: '+cmd);return}
   if(e.target.id==='sheetwrap'){closeSheet();return}
   const f=e.target.closest('.frow');if(f){

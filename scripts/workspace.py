@@ -690,7 +690,7 @@ def init(argv):
     if not live:
         print("Next: bring a repo in, then start a piece of work:\n\n"
               f"  lane add https://github.com/<org>/<repo>.git\n  lane start <id> <repo>\n  {ag.launch}\n")
-        print(ag.say("note: Claude can make mistakes. The hooks are a guardrail, not a sandbox: review what Claude changes."))
+        print(f"note: {ag.label} can make mistakes. The hooks are a guardrail, not a sandbox: review what {ag.label} changes.")
     if not imported:
         print("Repolane's rules will not load here until CLAUDE.md imports them: lane doctor --fix")
     if unlinked:

@@ -39,8 +39,8 @@ def _crash(et, ev, tb):
     import traceback
     traceback.print_exception(et, ev, tb)
     if _PRE_TOOL:
-        why = (f"The lane guard hit an internal error ({et.__name__}) while judging this tool call, "
-               f"and refuses what it cannot judge. Retry; if it repeats, run `lane doctor` and report it.")
+        why = (f"This tool call was refused because the guard hit an internal error ({et.__name__}) while judging it. "
+               f"Retry it; if that happens again, run `lane doctor` and report it.")
         try: print(AGENT.format_decision(PRE_TOOL, Decision.deny(why)).stdout)
         except Exception:
             # the adapter is what broke, or never loaded. The refusal, written out: with no adapter Claude Code's is the default
@@ -103,10 +103,12 @@ def answer(event, d):
     if r.stdout is not None: print(r.stdout if d.kind == Decision.ENTER else r.stdout.replace("__OWNER__", OWNER))
     sys.exit(r.code)
 def deny(event, reason):
-    # the refusals are written in a clone's words; a workspace's are its own paths and commands (roots.Roots.words)
-    answer(event, Decision.deny(AGENT.say(R.words(reason))))
+    # the refusals are written in a clone's words; a workspace's are its own paths and commands (roots.Roots.words). They name no
+    # agent: what only one agent has (a tool, a command) comes from AGENT.phrase where the text is written.
+    answer(event, Decision.deny(R.words(reason)))
 def allow(event, extra=None): answer(event, Decision.allow(extra))
-def context(event, text): answer(event, Decision.add_context(AGENT.say(text)))
+def context(event, text): answer(event, Decision.add_context(text))
+P = AGENT.phrase
 def lane_of(path):
     """lane id if path is under lanes/<id>/…, else None. Only ids that really exist count, so a stray
     path like lanes/repos/… is not reported as a lane."""
@@ -446,9 +448,9 @@ if "--rules" in sys.argv:
     print(json.dumps(_rs))
     sys.exit(1 if _bad else 0)
 
-MALFORMED_MSG = ("The lane guard could not read this tool call (a field has the wrong type, or the payload is not valid JSON), "
-                 "and it refuses what it cannot judge. A normally typed command is not the cause: retry it, and if it keeps "
-                 "happening report it -- Claude Code is sending something this guard does not expect.")
+MALFORMED_MSG = ("This tool call was refused because the guard could not read it (a field of the wrong type, or a body that is not "
+                 "valid JSON). Retry it; if that keeps happening, run `lane doctor` and report it, because the agent is sending "
+                 "something the guard does not expect.")
 try: _raw = sys.stdin.buffer.read().decode("utf-8")
 except UnicodeDecodeError as _e:
     # bytes that are not text cannot be judged: a tool call is refused, and the adapter says what looks like one
@@ -668,12 +670,21 @@ def secret_tokens(text, base):
             found.append(tok)
     return found
 
-SECRET_MSG = ("Secret file. Claude never reads .env/credential files here, even with permission — the read itself is the problem. "
-              "For structure use `lane-env-keys <path>` (names only) or .env.example; for behaviour, run the app and read its output.")
-
-WRITE_SECRET_MSG = ("Secret file. This is a write, not a read, and Claude does not create or edit .env/credential files here: their values are "
-                    "__OWNER__'s. To start a local env file, copy the template (`cp .env.example .env` is allowed inside a lane) and ask "
-                    "__OWNER__ to fill in the values; `lane-env-keys <path>` lists the variable names of an existing one.")
+# Each refusal is two sentences that read on their own, in any agent's frame around them: what was blocked and why, then what to
+# do instead. secret_msg builds the one for a secret from what the guard saw.
+SECRET_WHY = "secret values never enter the conversation, even with permission"
+def _names(toks):
+    return ", ".join(toks[:3]) + (f" and {len(toks) - 3} more" if len(toks) > 3 else "")
+def secret_msg(what="Reading a secret file", path=None, why=SECRET_WHY, instead=None):
+    """what: the thing that was blocked ("Reading api/.env"); path: the file `lane-env-keys` can be pointed at."""
+    if instead is None:
+        keys = f"`lane-env-keys {path}`" if path and re.fullmatch(r"[\w./~@+-]{1,200}", path) else "`lane-env-keys <path>`"
+        instead = f"Use {keys} for the variable names or .env.example for the structure; to check behaviour, run the app and read its output."
+    return f"{what} is blocked because {why}. {instead}"
+def write_secret_msg(toks=None):
+    return (f"Writing {_names(toks) if toks else 'a secret file'} is blocked because env and credential files hold __OWNER__'s values, "
+            "and a session does not create or edit them. Copy the template instead (`cp .env.example .env` works inside a lane) and ask "
+            "__OWNER__ to fill in the values; `lane-env-keys <path>` lists the variable names of an existing one.")
 _INPLACE = re.compile(r"-[A-Za-z0-9]*i|--in-place")
 def secret_write_only(st, toks):
     """True if every secret named by this statement is only being WRITTEN or created (a redirect target, `tee`, `cp x .env`,
@@ -743,23 +754,21 @@ def cmd_mentions_old(cmd):
         short = o.replace(os.path.expanduser("~"), "~")
         if o in cmd or short in cmd: return o
     return None
-FROZEN_MSG = ("Frozen copy from before the migration. It is not part of the work any more. Use the worktree under "
-              f"{AD}/lanes/ (state: lane-brief). Never read, compare or quote the old checkouts.")
+FROZEN_MSG = ("This is a frozen copy from before the migration, and it is no longer part of the work. Use the worktree under "
+              f"{AD}/lanes/ instead (`lane-brief` shows its state), and do not read, compare or quote the old checkouts.")
 
-REACH_MSG = ("lanes/{lane}/ belongs to a lane you have not entered. Reaching into it from here is how the "
-             "dispatcher ends up editing code it has no scope for.\n"
-             "  work on it:   EnterWorktree name=\"{lane}\"\n"
-             "  look at it:   `lane-brief {lane}`, `lane-status`, or the board — they read it for you\n"
-             "  the lane's own file (registry/lanes/{lane}.md) is editable from here.")
+REACH_MSG = ("Reaching into lane '{lane}' from here is blocked because this session is not in it, and that is how a session ends up "
+             "changing work it has no scope for. To look at it, run `lane-brief {lane}` or `lane-status`; to work on it, "
+             + P("enter", lane="{lane}") + ". Its lane file, registry/lanes/{lane}.md, stays editable from here.")
 
-STAY_MSG = ("You are inside lane '{cur}'. The work stays here; do not create or enter another worktree from a worktree. "
-            "Need a repo added to THIS work? `lane-with {cur} <repo>`. Is it genuinely separate work __OWNER__ asked for? Then: "
-            "`lane-park {cur} \"<note>\"`, ExitWorktree keep, and start it from the root — after they confirm.")
+STAY_MSG = ("Reaching another lane or worktree from lane '{cur}' is blocked because the work of this session stays in it. "
+            "To add a repo to this work, run `lane-with {cur} <repo>`; for separate work __OWNER__ asked for, run "
+            "`lane-park {cur} \"<note>\"` once they confirm, then " + P("leave") + " and start it from the root.")
 
 # Memory, preferences and the control plane are never written directly: scope is __OWNER__'s call.
 def _scopes():
     """The table every memory refusal and the memory brief show, with the paths where this plane keeps them."""
-    rows = [("preference", f"{R.rel(KNOWLEDGE)}/preferences.md", "forever, all work", '"how should Claude work with me?"'),
+    rows = [("preference", f"{R.rel(KNOWLEDGE)}/preferences.md", "forever, all work", '"how should you work with me?"'),
             ("cross-repo", f"{R.rel(MEMORY)}/<slug>.md", "forever, any repo", '"true in every repo?"'),
             ("repo", f"{R.rel(MEMORY)}/<repo>/<slug>.md", "forever, that repo", '"still true after this ticket ships?"'),
             ("lane", f"{R.rel(LANES_DIR)}/<id>.md", "until it finishes", '"only matters while this work is live?"'),
@@ -769,14 +778,13 @@ def _scopes():
         (f"  {a:<12} {b:<{w}}{c:<21}{d}").rstrip() for a, b, c, d in rows)
 SCOPES = _scopes()
 MEMORY_GATE = (
-    "Memories are not written directly — the scope is __OWNER__'s decision.\n" + SCOPES + "\n"
-    "Do this instead:\n"
-    "  1. lane-memory draft <slug> \"<draft>\"   (or `-` and a heredoc; do not use Edit/Write, a worktree session cannot)\n"
+    "Writing a memory file directly is blocked because which scope it belongs to is __OWNER__'s decision. Do this instead:\n"
+    "  1. lane-memory draft <slug> \"<draft>\"   (or `-` and a heredoc; not a file tool, which a worktree session cannot use there)\n"
     "  2. ASK __OWNER__ in one line: what it says, and which of the four scopes it is. Recommend one, using the\n"
     "     survival test: does it stay true after this ticket ships? after leaving this repo?\n"
-    "  3. lane-memory file <slug> lane | repo <repo> | cross | pref     (files it and writes the index line)")
-PLANE_GATE = ("This is the control plane ({what}). Changing it from inside a lane is how the system "
-              "drifts. Propose the change to __OWNER__ and make it from a dispatcher session at the control plane root.")
+    "  3. lane-memory file <slug> lane | repo <repo> | cross | pref     (files it and writes the index line)\n" + SCOPES)
+PLANE_GATE = ("Changing the control plane ({what}) from inside a lane is blocked because that is how the system drifts. "
+              "Propose the change to __OWNER__, and make it from a dispatcher session at the control plane root.")
 
 # ------------------------------------------------------------ reading a shell command
 # Every Bash rule below works on words, not on regular expressions over the raw line. A regex over
@@ -1515,11 +1523,11 @@ def git_refusal(g):
     for c in g.cfg:
         key = c.split("=", 1)[0].strip()
         if _STRUCT_CFG.match(key):
-            return (f"`-c {key}=…` defines a git subcommand or moves where hooks and settings come from, which is a way to rename a push "
-                    "to a protected branch or to run anything: not part of the work.")
+            return (f"Passing `-c {key}=…` is blocked because it defines a git subcommand or moves where hooks and settings come from, "
+                    "which is a way to rename a push to a protected branch or to run anything. Run git without it.")
     k = git_config_writes(g)
     if k is not None and (k == "(edit)" or _STRUCT_CFG.match(k.strip()) or _CMD_CFG.match(k.strip())):
-        return (f"Setting `{k}` is refused: aliases, hooksPath and the other git settings that run commands are how a "
+        return (f"Setting `{k}` is blocked because aliases, hooksPath and the other git settings that run commands are how a "
                 "push to a protected branch gets renamed past the guard (and a program written into the config runs unseen on every later git call). "
                 "Use the real subcommand; give a one-off editor or pager with `-c` or an environment variable.")
     return None
@@ -1615,11 +1623,13 @@ def remote_change(call):
         return any(re.search(r"(?:remote\.[\w.-]+\.(?:url|pushurl)|url\..+\.(?:push)?insteadof)", a, re.I) for a in call.args)
     return False
 
-_GH_MSG_DESTROY = "Deleting, archiving, renaming or transferring a repository is never part of the work."
-_GH_MSG_WRITE = ("A writing gh api call (DELETE/PUT/PATCH/POST, or any call with fields, which makes it a POST) bypasses every "
-                 "check we have. Say what you need and let __OWNER__ decide; read-only `gh api` is fine.")
-_GH_MSG_ADMIN = ("`gh {cmd} {sub}` changes the repository's or the account's settings, credentials, release history or other "
-                 "people's work, and none of that is part of the work. Say what you need and let __OWNER__ do it.")
+_GH_MSG_DESTROY = ("Deleting, archiving, renaming or transferring a repository is blocked because it is never part of the work. "
+                   "If it needs doing, tell __OWNER__.")
+_GH_MSG_WRITE = ("A writing `gh api` call (DELETE, PUT, PATCH or POST, or any call with fields, which makes it a POST) is blocked because "
+                 "it bypasses every check the guard has. Read-only `gh api` calls are fine; for anything else, say what you need and let "
+                 "__OWNER__ decide.")
+_GH_MSG_ADMIN = ("Running `gh {cmd} {sub}` is blocked because it changes the repository's or the account's settings, credentials, release "
+                 "history or other people's work, and none of that is part of the work. Say what you need and let __OWNER__ do it.")
 # (command, subcommands) pairs that are refused outright
 _GH_ADMIN = {"alias": {"set", "import", "delete"}, "variable": {"set", "delete", "remove"}, "extension": {"install", "exec", "upgrade", "remove", "create"},
              "ssh-key": {"add", "delete"}, "gpg-key": {"add", "delete"}, "release": {"delete", "delete-asset"}, "issue": {"delete"},
@@ -1666,11 +1676,9 @@ def gh_refusal(args):
 
 # ----------------------------------------------------------------------- paths, cd, the plane
 SCRATCH = re.compile(r"^(/private)?/tmp/")
-OUTSIDE_MSG = ("Everything you work with lives under the control plane. {what} is outside it.\n"
-               "  code of this work      lanes/<lane>/<repo>/\n"
-               "  anything else you need attach it once: `lane-ref <lane> add <path> \"why\"`, then read it at\n"
-               "                         lanes/<lane>/refs/<name>/… — the reference path, never the real one.\n"
-               "  temporary files        the session scratchpad under /tmp")
+OUTSIDE_MSG = ("Using {what} is blocked because it is outside the control plane, and a session works only with what is under it. "
+               "If the work needs it, attach it once with `lane-ref <lane> add <path> \"why\"` and read it at lanes/<lane>/refs/<name>/…; "
+               "temporary files go under /tmp.")
 
 def expand_vars(s, base=None):
     """The variables the guard can read for a path: $HOME, $AD, $WS_HOME, $USER, $PWD (the simulated cwd, and what `$(pwd)` stands
@@ -1741,8 +1749,8 @@ def ref_hint(a, cur):
     for r, _mode in lane_refs(cur):
         if a == r or a.startswith(r + "/"):
             rel = a[len(r):].lstrip("/")
-            return (f"\n  That path IS attached to this lane. Read it at "
-                    f"lanes/{cur}/refs/{os.path.basename(r)}/{rel}")
+            return (f" That path is attached to this lane already: read it at "
+                    f"lanes/{cur}/refs/{os.path.basename(r)}/{rel}.")
     return ""
 
 CRED_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config", ".claude", ".cursor", ".netrc", ".npmrc", ".pypirc",
@@ -1788,9 +1796,8 @@ def _agent_key_file(rp):
     return bool(R.workspace and rp == os.path.realpath(R.config) and (_CONFIGURED or len(AGENTS) > 1))
 def session_config_msg(rp):
     if any(a.is_session_config(rp) for a in AGENTS) or _agent_key_file(rp):
-        return ("That file is the session's own permission and hook configuration. Editing it from "
-                "inside a session is how the rules get switched off silently. Change it from a "
-                "dispatcher session at the control plane root, or ask __OWNER__.")
+        return ("Editing this file is blocked because it is the session's own permission and hook configuration, and changing it "
+                "from a session is how the rules get switched off silently. Ask __OWNER__ to change it.")
     return None
 
 def _write_verdict(rp, cur, cwd):
@@ -1799,15 +1806,17 @@ def _write_verdict(rp, cur, cwd):
     msg = session_config_msg(rp)
     if msg: return msg
     if cur and re.search(r"(?:^|/)\.git/(?:config$|hooks(?:/|$)|info/attributes$)", rp):
-        return ("A repository's own .git/config and .git/hooks decide what git runs: aliases, hooksPath and hooks are how a push to a "
-                "protected branch gets renamed past the guard. Not part of the work.")
+        return ("Editing a repository's .git/config or .git/hooks is blocked because they decide what git runs, and aliases, hooksPath "
+                "and hooks are how a push to a protected branch gets renamed past the guard. Leave them as they are; give a one-off "
+                "setting with `git -c` or an environment variable.")
     kind = plane_target(rp)
     if kind in ("memory", "knowledge"):
         return MEMORY_GATE
     if kind == "lane":
         wid = os.path.basename(rp)[:-3]
         if cur and wid != cur:
-            return f"That is lane '{wid}'; this session is in '{cur}'. Only its own spec may be edited from here."
+            return (f"Editing lane '{wid}''s file is blocked because this session is in '{cur}', and a session edits only its own lane's file. "
+                    f"Ask __OWNER__ to change '{wid}' from the dispatcher at the control plane root.")
         return None
     if kind == "plane" and cur:
         return PLANE_GATE.format(what=os.path.relpath(rp, AD))
@@ -1830,11 +1839,12 @@ def mirror_msg(a, p):
     except (OSError, ValueError): is_link = False
     if is_link:
         name = os.path.basename(a.rstrip("/")) or a
-        return (f"{a} is a symlink to {rel} in the read-only mirror (lane start/resume link a repo's env files into the lane so every lane shares "
-                f"one copy), so writing it would change the mirror. For a local, writable env file: `rm {a}` (removes only the link), then "
-                f"`cp .env.example {name}` (a copy of the template is allowed), and ask the owner for the real values; `lane-env-keys {name}` "
-                f"lists the variable names. The shared one is the owner's to edit in the mirror.")
-    return (f"{rel} is inside a read-only mirror. Mirrors stay on the default branch and clean; work happens in a lane. Reading them is fine.")
+        return (f"Writing {a} is blocked because it is a symlink to {rel} in the read-only mirror (lane start and resume link a repo's env "
+                f"files into the lane, so every lane shares one copy), and the write would change the mirror. For a local, writable env "
+                f"file, run `rm {a}` (it removes only the link) and `cp .env.example {name}`, then ask __OWNER__ for the real values; "
+                f"`lane-env-keys {name}` lists the variable names.")
+    return (f"Writing into {rel} is blocked because it is a read-only mirror, which stays on the default branch and clean. "
+            f"Do the work in the lane's worktree instead; reading the mirror is fine.")
 def write_target_verdict(rp, cur, cwd):
     """Why a write to `rp` is refused, or None. The file tools have judged the control
     plane since the beginning; this is the same judgement for a shell write target, so
@@ -1857,13 +1867,14 @@ CONTROL_PLANE_CMDS = {"upgrade", "init", "install", "add", "use"}
 # what only the owner runs, by hand in a terminal: they rewrite the plane, its settings and things outside it (lane migrate also
 # removes Repolane's files and refuses while Claude Code runs in the folder), so a session never starts them
 OWNER_ONLY_CMDS = {"migrate", "init", "upgrade"}
-OWNER_ONLY_MSG = ("`{what}` is not run from a lane session. It rewrites the control plane itself and its settings (lane migrate "
-                  "rewrites the whole folder), so __OWNER__ runs it themselves, from a terminal at the control plane root, with no "
-                  "Claude session inside it. Tell them the command; do not run it.")
-CONTROL_PLANE_MSG = ("`{what}` changes the control plane itself (code, rules or the registry). Changing it from inside a lane "
-                     "is how the system drifts. Propose it to __OWNER__ and run it from a dispatcher session at the control plane root.")
-OTHER_LANE_MSG = ("`{what}` targets lane '{target}' but you are in '{cur}'. Lifecycle commands only act on this session's own lane; "
-                  "the dispatcher at the control plane root handles the others.")
+OWNER_ONLY_MSG = ("Running `{what}` from a session is blocked because it rewrites the control plane itself and its settings (lane migrate "
+                  "rewrites the whole folder). Tell __OWNER__ the command instead: they run it themselves, from a terminal at the control "
+                  "plane root, with no agent session running there.")
+CONTROL_PLANE_MSG = ("Running `{what}` from inside a lane is blocked because it changes the control plane itself (code, rules or the "
+                     "registry), and that is how the system drifts. Propose it to __OWNER__, and run it from a dispatcher session at the "
+                     "control plane root.")
+OTHER_LANE_MSG = ("Running `{what}` on lane '{target}' is blocked because this session is in '{cur}', and lifecycle commands act only on "
+                  "the session's own lane. Ask __OWNER__ to run it from the dispatcher at the control plane root.")
 
 def plane_script(w0, base):
     """Is this command word a script of THIS plane (scripts/ or bin/)? A bare name counts only if the plane really has it; a path
@@ -1922,17 +1933,20 @@ def code_refusal(code, bases, writey=None):
     base = bases[0]
     for b in bases[:3]:
         c = expand_vars(subst_vars(code), b)
-        if secret_tokens(c, b) or secret_tokens(code, b) or secret_globs(c): return SECRET_MSG + " (the program names a secret file)"
+        found = secret_tokens(c, b) or secret_tokens(code, b) or secret_globs(c)
+        if found: return secret_msg(f"A program that names {_names(found)}", found[0])
     if _ASSEMBLE.search(code) and _READS.search(code):
-        return SECRET_MSG + " (the program builds a file name out of pieces and reads files: name the file plainly, or this cannot be told from a read of a secret)"
+        return secret_msg("A program that builds a file name out of pieces and reads files",
+                          why="it cannot be told apart from one that reads a secret file",
+                          instead="Name the files it reads plainly in the program.")
     c = expand_vars(subst_vars(code), base)
     if _LISTS.search(code):                       # glob.glob('.e*'), os.listdir, find: a quoted pattern that names a secret
         for m in _QUOTED.finditer(c):
             lit = m.group(1) if m.group(1) is not None else m.group(2)
-            if any(ch in lit for ch in "*?[") and glob_names_secret(lit): return SECRET_MSG + " (the program globs for a secret file)"
+            if any(ch in lit for ch in "*?[") and glob_names_secret(lit): return secret_msg(f"A program that globs for secret files (`{lit}`)")
     if _SHELLY.search(code):                       # os.system('cat .en*'): a glob inside a command string a shell will expand
         for m in _CODE_GLOB.finditer(c[:100000]):
-            if secret_globs(m.group(0)): return SECRET_MSG + " (the program globs for a secret file)"
+            if secret_globs(m.group(0)): return secret_msg(f"A program that globs for secret files (`{m.group(0)}`)")
     writes = bool(_WRITEY.search(code)) or bool(writey and writey.search(code))
     for tok in code_paths(c):
         a = abs_of(tok, base)
@@ -2153,7 +2167,7 @@ def tree_refusal(st, as_reader_of_find=False):
         if b == "find":
             if extra[0] != "reader" and not as_reader_of_find: continue
             if any(glob_names_secret(g) for g in incl):
-                return SECRET_MSG + " (find hands the files it matches by a secret's name to a command that reads them)"
+                return secret_msg("Handing the files `find` matches by a secret's name to a command that reads them")
             maxd = extra[1]; extra = None
         for base in bases_of(st):
             if isinstance(extra, str):                          # a copy: fine if it lands inside this lane
@@ -2168,8 +2182,11 @@ def tree_refusal(st, as_reader_of_find=False):
                 if b in ("rg", "ag") and not hidden: found = [f for f in found if not any(p.startswith(".") for p in f.split("/"))]
                 bad = uncovered(found, excl, incl, xd, restricted)
                 if bad:
-                    return (SECRET_MSG + f" (`{b}` reads everything under {os.path.relpath(root, base) if root.startswith(base) else root}, which holds {', '.join(sorted(bad)[:3])}"
-                            + ("" if len(bad) <= 3 else f" and {len(bad) - 3} more") + "; " + TREE_HINT.get(b, TREE_HINT["*"]) + ")")
+                    hint = TREE_HINT.get(b, TREE_HINT["*"])
+                    where = os.path.relpath(root, base) if root.startswith(base) else root
+                    return secret_msg(f"Running `{b}` over {where}",
+                                      why=f"it reads everything under it, {_names(sorted(bad))} included, and {SECRET_WHY}",
+                                      instead=hint[0].upper() + hint[1:] + ".")
     return None
 
 _XARGS_VAL = ("-I", "-J", "-L", "-n", "-P", "-s", "-E", "-d", "-a", "-l", "-R", "-S", "--arg-file", "--max-args", "--max-procs", "--delimiter", "--replace", "-j")
@@ -2226,9 +2243,11 @@ def git_grep_refusal(st):
                 if "--no-index" not in mode and _git_ignored(rb, rel): continue
                 bad.append(rel)
             if bad:
-                return (SECRET_MSG + f" (`git grep {' '.join(mode)}` reads {', '.join(sorted(bad)[:3])}"
-                        + ("" if len(bad) <= 3 else f" and {len(bad) - 3} more") + (" even though git ignores it" if "--no-index" in mode else ", which is untracked and not ignored")
-                        + "; leave it out with a pathspec -- git grep … -- ':!*.env*' ':!*.pem' ':!*id_rsa*' -- or search a subfolder, or drop the flag (plain `git grep` reads tracked files only))")
+                return secret_msg(f"Running `git grep {' '.join(mode)}`",
+                                  why=f"it reads {_names(sorted(bad))}" + (" even though git ignores it" if "--no-index" in mode else ", which is untracked and not ignored")
+                                      + f", and {SECRET_WHY}",
+                                  instead="Leave it out with a pathspec (git grep … -- ':!*.env*' ':!*.pem' ':!*id_rsa*'), search a subfolder, "
+                                          "or drop the flag: plain `git grep` reads tracked files only.")
     return None
 
 def xargs_cmd(w):
@@ -2266,11 +2285,11 @@ def xargs_refusal(st):
     t = stdin_text(st)
     if t:
         toks = [s for part in t.split() for s in secret_tokens(part, bases_of(st)[0]) + secret_globs(part)]
-        if toks: return SECRET_MSG + f" (xargs feeds a reader the name {toks[0]})"
+        if toks: return secret_msg(f"Feeding the name {toks[0]} to a reader through xargs", toks[0])
     p = st.pipe_src
     if p is not None:
         n = names_secret(p)
-        if n: return SECRET_MSG + f" (its input is a list naming {n[0]}, and xargs reads those files)"
+        if n: return secret_msg(f"Having xargs read the files of a list that names {n[0]}", n[0])
         pw = p.words; pci = cmd_index(pw)
         pb = os.path.basename(pw[pci]) if pci < len(pw) else ""
         if pb == "find":
@@ -2285,7 +2304,7 @@ def xargs_refusal(st):
                     if os.path.isdir(root) and (root == AD or root.startswith(AD + "/")):
                         found = secrets_under(root, None if "R" in flags else 1)
                         if "a" not in flags and "A" not in flags: found = [f for f in found if not any(q.startswith(".") for q in f.split("/"))]
-                        if found: return SECRET_MSG + f" (it lists {found[0]}, and xargs reads the list)"
+                        if found: return secret_msg(f"Having xargs read what `ls` lists, {found[0]} included", found[0])
     return None
 
 _AWK_WRITES = re.compile(r">|\|\s*\"|system\s*\(|getline|close\s*\(")
@@ -2316,7 +2335,9 @@ def interp_refusal(st):
         if kind == "code": text = val
         elif kind == "stdin":
             text = stdin_text(st)
-            if text is None: return "An interpreter is fed a program the guard cannot read (a pipe from something other than echo/printf, or a file it cannot open), and it refuses what it cannot judge."
+            if text is None: return ("This command was refused because it feeds an interpreter a program the guard cannot read (a pipe from "
+                                     "something other than echo or printf, or a file it cannot open). Pass the program inline, with -c or a "
+                                     "heredoc, so it can be judged.")
         else: continue
         r = code_refusal(text, bases_of(st))
         if r: return r
@@ -2324,7 +2345,9 @@ def interp_refusal(st):
 
 
 # ---------------------------------------------------------------- PreToolUse
-LIMIT_MSG = ("The guard cannot follow this command all the way ({why}), and it refuses what it cannot judge. "
+OTHER_LANE_FILE = ("Reaching into lane '{target}' is blocked because this session is in '{cur}', and other lanes are out of bounds. "
+                   "If the work needs that repo, ask __OWNER__ to add it with scripts/lane-with {cur} <repo>.")
+LIMIT_MSG = ("This command was refused because the guard cannot follow it all the way ({why}). "
              "Split it into plain steps (one command per call, no computed program text), or ask __OWNER__.")
 def collect_vars(stmts):
     """Variables a command sets for itself: `b=main`, `B=main git push`, `export F=.env`."""
@@ -2365,7 +2388,8 @@ if event == PRE_TOOL:
         for _st in stmts[:5000]:
             for _x in _st.words:
                 if _GIT_ENV.match(_x) and _st.words.index(_x) not in data_of(_st):
-                    deny(event, "`" + _x.split("=")[0] + "` makes git run a command or read other settings than the repository's: not part of the work.")
+                    deny(event, "Setting `" + _x.split("=")[0] + "` is blocked because it makes git run a command or read settings other than the "
+                                "repository's. Run git without it.")
     # A command made only of our own lane-* scripts is the sanctioned way to do things: they validate their own
     # arguments and know the layout. The path rules below are about ad-hoc commands, not about them.
     # lane-run / lane-gh carry someone else's command, so they are deliberately NOT exempt: what they run
@@ -2390,10 +2414,12 @@ if event == PRE_TOOL:
             at_root = os.path.realpath(cwd) == os.path.realpath(AD)
             if cur or not at_root or not os.path.exists(rp0):
                 deny(event, MEMORY_GATE if not os.path.exists(rp0) or cur else
-                     "Editing an existing memory is allowed from a dispatcher session at the control plane root, not from here.")
+                     "Editing this memory from here is blocked because an existing memory is edited only from a dispatcher session at "
+                     "the control plane root. Ask __OWNER__ to edit it there, or draft a new one with lane-memory.")
         if kind == "lane":
             wid = os.path.basename(rp0)[:-3]
-            if cur and wid != cur: deny(event, f"That is lane '{wid}'; this session is in '{cur}'. Only its own spec may be edited from here.")
+            if cur and wid != cur: deny(event, f"Editing lane '{wid}''s file is blocked because this session is in '{cur}', and a session edits "
+                                               f"only its own lane's file. Ask __OWNER__ to change '{wid}' from the dispatcher at the control plane root.")
         if kind == "plane" and cur: deny(event, PLANE_GATE.format(what=os.path.relpath(rp0, AD)))
     if tool.kind is Kind.SHELL:
         # Lane lifecycle commands act on a lane by id; from inside a lane the only id that is yours is your own.
@@ -2414,8 +2440,8 @@ if event == PRE_TOOL:
                     deny(event, OTHER_LANE_MSG.format(what=f"lane ref {ra[1]}", target=ra[0], cur=cur))
                 if len(ra) >= 3 and ra[1] == "add":
                     why = ref_add_refusal(ra[2], cwd)
-                    if why: deny(event, f"Not attached: {why}. A reference is readable by every session of the lane. "
-                                        f"Attach the specific folder you need, not a parent of it.")
+                    if why: deny(event, f"Attaching that reference is blocked because {why}, and a reference is readable by every session "
+                                        f"of the lane. Attach the specific folder you need, not a parent of it.")
         # Judge each statement on its own: our own lane-* scripts are the approved path, even inside a compound command.
         for st in stmts:
             w0 = st.words[0] if st.words else ""
@@ -2456,7 +2482,7 @@ if event == PRE_TOOL:
     if tool.kind is Kind.UNKNOWN:
         # A tool the adapter does not know. What it does is unknown, so it is judged by every path it names, as if it wrote them.
         for tp in tool.paths:
-            if is_secret(tp, cwd): deny(event, SECRET_MSG)
+            if is_secret(tp, cwd): deny(event, secret_msg(f"Passing {tp} to {tool.name}", tp))
             a = outside_ad(tp, cwd)
             if a: deny(event, OUTSIDE_MSG.format(what=a) + ref_hint(a, cur))
             lane_t = lane_of(abs_of(tp, cwd))
@@ -2474,8 +2500,8 @@ if event == PRE_TOOL:
                 b = os.path.basename(x)
                 if b == "lane-start" or (b == "lane" and i == ci and st.words[i + 1:i + 2] == ["start"]): deny(event, STAY_MSG.format(cur=cur))
                 if (b == "lane-merge" or (b == "lane" and i == ci and st.words[i + 1:i + 2] == ["merge"])) and "--run" in st.words:
-                    deny(event, f"A merge moves and removes worktrees, including this one ({cur}). Run it from the "
-                                f"control plane root. From here you can only preview it: lane-merge-plan <a> <b> [options].")
+                    deny(event, f"Running a merge from inside lane {cur} is blocked because it moves and removes worktrees, this one included. "
+                                f"Preview it here with lane-merge-plan <a> <b> [options], and run the merge from the control plane root.")
     def judge_path(tp):
         """One path handed to a file tool: outside the plane, another lane's, a reference, a frozen copy."""
         a = outside_ad(tp, cwd)
@@ -2487,12 +2513,15 @@ if event == PRE_TOOL:
         mode = ref_mode(tp, cur) if cur else None
         if mode:
             if tool.kind in (Kind.READ, Kind.LIST, Kind.SEARCH) or mode == "rw": allow(event)
-            deny(event, f"This is a read-only reference of lane '{cur}'. Read it, do not change it. (lane-ref {cur} add <path> --rw to allow edits)")
+            deny(event, f"Changing this file is blocked because it is a read-only reference of lane '{cur}'. Read it as it is; if it "
+                        f"should be editable, ask __OWNER__ to attach it with `lane-ref {cur} add <path> --rw`.")
         if in_old(tp): deny(event, FROZEN_MSG)
     if tool.kind in (Kind.WRITE, Kind.READ, Kind.LIST, Kind.SEARCH):
         for tp in tool.paths:
             # first, so that nothing below (a reference's `allow`, say) can answer before a secret is looked at
-            if tool.kind is not Kind.LIST and is_secret(tp, cwd): deny(event, WRITE_SECRET_MSG if tool.kind is Kind.WRITE else SECRET_MSG)
+            if tool.kind is not Kind.LIST and is_secret(tp, cwd):
+                deny(event, write_secret_msg([tp]) if tool.kind is Kind.WRITE else
+                     secret_msg(f"Reading {tp}", tp) if tool.kind is Kind.READ else secret_msg(f"Searching {tp}", tp))
             judge_path(tp)
         if tool.kind is Kind.LIST and tool.pattern:
             # the part of a Glob pattern before its first wildcard is a path like any other, and `../..` climbs out
@@ -2502,7 +2531,7 @@ if event == PRE_TOOL:
             # A search over a folder returns the lines of every file in it, `.env` included (the tool does not skip hidden files), so
             # a folder that holds a secret may be searched only with a filter that leaves it out: a negative glob ("!.env*") or a
             # positive one that cannot match it ("*.py"), or a file type. Glob lists names only, like `ls`, and is left alone.
-            if tool.glob and glob_names_secret(tool.glob): deny(event, SECRET_MSG)
+            if tool.glob and glob_names_secret(tool.glob): deny(event, secret_msg(f"A search whose filter `{tool.glob}` matches secret files"))
             gdir = abs_of(tool.root, cwd) if tool.root else cwd
             gl = tool.glob; excl, incl = [], []
             for form in expand_braces(gl):
@@ -2511,8 +2540,8 @@ if event == PRE_TOOL:
             if os.path.isdir(gdir) and (gdir == AD or gdir.startswith(AD + "/")) and not cannot_match_secret(incl, bool(tool.filetype)):
                 bad = uncovered(secrets_under(os.path.realpath(gdir)), excl, incl, [], restricted=False)
                 if bad:
-                    deny(event, SECRET_MSG + f" (Grep over {gdir} would return lines from {', '.join(sorted(bad)[:3])}"
-                         + ("" if len(bad) <= 3 else f" and {len(bad) - 3} more") + "; add glob \"!.env*\" (or a glob like \"*.py\", or type) so it is left out, or search a subfolder)")
+                    deny(event, secret_msg(f"Searching {gdir}", why=f"it would return lines from {_names(sorted(bad))}, and {SECRET_WHY}",
+                                           instead="Leave them out with the glob \"!.env*\" (or a glob like \"*.py\", or a file type), or search a subfolder."))
     if tool.kind is Kind.SHELL and cur and not OURS:
         refs_ro = [(r, ref_name(cur, r)) for r, mode in lane_refs(cur) if mode != "rw"]
         if refs_ro:
@@ -2523,8 +2552,8 @@ if event == PRE_TOOL:
             for r, nm in refs_ro:
                 touched = (r in cmdA) or (r.replace(HOME, "~") in cmdA) or (f"refs/{nm}" in cmdA)
                 if touched and (write_ish or any(nm in x for st in stmts for x in st.redirs)):
-                    deny(event, f"'{nm}' is a read-only reference of lane '{cur}': read it, do not change it. "
-                                f"(`lane-ref {cur} add <path> --rw` if it should be editable, `lane-ref {cur} rm {nm}` to detach it)")
+                    deny(event, f"Changing '{nm}' is blocked because it is a read-only reference of lane '{cur}'. Read it as it is; if it "
+                                f"should be editable, ask __OWNER__ to attach it with `lane-ref {cur} add <path> --rw`.")
     if tool.kind is Kind.SHELL and not OURS and cmd_mentions_old(cmdA) \
        and not (cur and any(r in cmdA for r, _ in lane_refs(cur))):
         deny(event, FROZEN_MSG)
@@ -2545,7 +2574,8 @@ if event == PRE_TOOL:
                     # a cd to a computed target left the directory unknown, so a relative path that climbs cannot be placed
                     for k, x in forms_of(st):
                         if k not in dts and not os.path.isabs(x) and ".." in x.split("/"):
-                            deny(event, "An earlier cd chose its directory at run time, so where `" + x + "` leads cannot be judged. Use absolute paths, or cd to a literal directory.")
+                            deny(event, "This command was refused because an earlier cd chose its directory at run time, so where `" + x
+                                        + "` leads cannot be judged. Use absolute paths, or cd to a literal directory.")
                 verbs = {os.path.basename(x) for k, x in enumerate(w) if k not in dts}
                 git_write = any(g.sub in GIT_WRITE_SUBS for g in git_calls([st]))
                 sed_i = ("sed" in verbs and any(re.match(r"-[a-zA-Z]*i|--in-place", x) for x in w)) \
@@ -2601,49 +2631,52 @@ if event == PRE_TOOL:
             why = git_refusal(g)
             if why: deny(event, why)
             if remote_change(g) or any(re.match(r"remote\.[\w.-]+\.(url|pushurl)=|url\..+\.(push)?insteadof=", c, re.I) for c in g.cfg):
-                deny(event, "Changing a git remote is never part of the work. If origin looks wrong, say so and stop.")
+                deny(event, "Changing a git remote is blocked because it is never part of the work. If origin looks wrong, say so and stop.")
             if g.sub in ("symbolic-ref", "update-ref") and any(a[len("refs/heads/"):] in PROT for a in g.args if a.startswith("refs/heads/")) \
                or g.sub == "branch" and branch_hit(g, PROT):
-                deny(event, f"Moving or deleting a protected branch ({PROT_LIST}) is not something to do unasked.")
+                deny(event, f"Moving or deleting a protected branch ({PROT_LIST}) is blocked because it is not something to do unasked. "
+                            f"Ask __OWNER__ first.")
             if alias_hit(g, PROT):
-                deny(event, f"`git {g.sub}` is not a git subcommand this guard knows -- a user alias, which can be `push` -- and it names a protected "
-                            f"branch ({PROT_LIST}). Use the real subcommand.")
+                deny(event, f"Running `git {g.sub}` is blocked because it is not a git subcommand the guard knows (a user alias can be `push`), "
+                            f"and it names a protected branch ({PROT_LIST}). Use the real subcommand.")
             if g.sub in ("push", "send-pack", "http-push"):
                 hit, force = push_hit(g, PROT)
                 if g.viaxargs and g.xtra is None:
-                    deny(event, "xargs would hand `git push` arguments the guard cannot read, which may name a protected branch. Write the push out.")
+                    deny(event, "Running `git push` through xargs is blocked because the guard cannot read the arguments it would get, which "
+                                "may name a protected branch. Write the push out.")
                 if hit and force:
-                    deny(event, f"Force-pushing a protected/integration branch ({PROT_LIST}) is blocked. Ask __OWNER__ explicitly if this is really intended.")
+                    deny(event, f"Force-pushing a protected or integration branch ({PROT_LIST}) is blocked because it rewrites shared history. "
+                                f"Ask __OWNER__ explicitly if this is really intended.")
                 if hit and "ALLOW_DEFAULT_BRANCH_PUSH=1" not in g.pre:
-                    deny(event, f"That pushes to a protected branch ({PROT_LIST}). Ask __OWNER__ first. If they agree, run it "
-                                "with the marker they can see: ALLOW_DEFAULT_BRANCH_PUSH=1 git push …")
+                    deny(event, f"Pushing to a protected branch ({PROT_LIST}) is blocked until __OWNER__ agrees. Ask them first; if they "
+                                "agree, run it with the marker they can see: ALLOW_DEFAULT_BRANCH_PUSH=1 git push …")
             if g.sub == "stash" and stash_refused(g):
-                deny(event, "Bare git stash/pop is unsafe here: the stash stack is shared across worktrees. Make a wip commit instead "
-                            "(scripts/lane-park does this). A named `git stash push -m <name>` is the one form allowed.")
+                deny(event, "A bare git stash or stash pop is blocked because the stash stack is shared across worktrees. Make a wip commit "
+                            "instead (scripts/lane-park does this); a named `git stash push -m <name>` is the one form allowed.")
             if g.sub in MIRROR_BLOCKED and (in_mirror or any(os.path.realpath(d).startswith(REPOS + "/") for d in g.dirs)):
-                deny(event, "The mirrors under repos/ stay on the default branch and clean. Only fetch/pull --ff-only/log/status/worktree are allowed there. Use scripts/lane-* for work.")
+                deny(event, "Changing a mirror under repos/ is blocked because mirrors stay on the default branch and clean; only fetch, "
+                            "pull --ff-only, log, status and worktree run there. Do the work in a lane (scripts/lane-start).")
         for st in stmts:
             dts = data_of(st)
             if "rm" in {os.path.basename(x) for k, x in enumerate(st.words) if k not in dts} and any(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive", x) for x in st.words) \
                and any(len(x) <= 4096 and (re.search(re.escape(REPOS) + r"(/|$)", x) or re.search(re.escape(LANES) + r"(/|$)", x)) for x in st.words):
-                deny(event, "Deleting mirrors or worktrees by hand is blocked. Use scripts/lane-done (worktrees) or ask __OWNER__ (mirrors).")
-        STAY_PUT = ("A cd moves the session itself, and once you are out of lane '{cur}' the way back is "
-                    "EnterWorktree, not cd — so a single cd for convenience strands the session.\n"
-                    "  lane-* scripts run from anywhere: `lane-status`, `lane-brief {cur}`, `lane-memory …` — no cd needed\n"
-                    "  another repo of this lane: `git -C ../<repo> …`, or absolute paths for file tools\n"
-                    "  a temporary file: write it by absolute path under /tmp")
+                deny(event, "Deleting mirrors or worktrees by hand is blocked because it skips the check that nothing unpushed is lost. Use scripts/lane-done "
+                            "for a lane's worktrees, and ask __OWNER__ about a mirror.")
+        STAY_PUT = ("Leaving lane '{cur}' with cd is blocked because a cd moves the session itself, and " + P("cd_why") + ". "
+                    "Nothing needs it: the lane-* commands run from anywhere (`lane-status`, `lane-brief {cur}`), another repo of this "
+                    "lane is `git -C ../<repo> …` or an absolute path, and a temporary file goes under /tmp by absolute path.")
         for st in stmts:
             if st.sub: continue                  # `( cd x )`, `$(cd x)` and `bash -c 'cd x'` move nothing outside their own process
             for raw, tl in st.cds:
                 if tl is None:
                     if cur or "/lanes/" in raw or "/repos/" in raw:
                         deny(event, STAY_PUT.format(cur=cur) if cur else
-                             "Do not cd into a worktree or a mirror. A cd moves the session without resuming the "
-                             "lane or applying its scope. Use EnterWorktree name=\"<lane-id>\".")
+                             "Changing into a worktree or a mirror with cd is blocked because it moves the session without resuming the "
+                             "lane or applying its scope. To work in a lane, " + P("enter", lane="<lane-id>") + ".")
                     continue
                 if cur and st.cdkind == "loop":
-                    deny(event, "A cd inside a loop or a function can run any number of times, so where it ends cannot be followed, and a session "
-                                "that leaves its lane is stranded. Use absolute paths, `git -C`, or `lane-run <repo> <cmd>`.")
+                    deny(event, "A cd inside a loop or a function is blocked because it can run any number of times, so where the session "
+                                "ends up cannot be followed. Use absolute paths, `git -C`, or `lane-run <repo> <cmd>`.")
                 for base, tgt in tl:
                     if cur:
                         mine = os.path.realpath(f"{LANES}/{cur}")
@@ -2654,20 +2687,19 @@ if event == PRE_TOOL:
                         tgt_repo = repo_of(tgt, cur)
                         here_repo = repo_of(base, cur)
                         if tgt_repo and tgt_repo != here_repo:
-                            deny(event, f"Stay in the lane — do not cd into {tgt_repo}. Anything that must run inside a "
-                                        f"repo runs there without moving the session:\n"
-                                        f"  a command:  lane-run {tgt_repo} <cmd…>        (mvn, yarn, tests, scripts)\n"
-                                        f"  GitHub:     lane-gh {tgt_repo} <args…>        (pr create, pr checks, workflow run)\n"
-                                        f"  git:        git -C {tgt_repo} …\n"
-                                        f"  files:      {tgt_repo}/path/to/file         (edit and read them directly)")
+                            deny(event, f"Changing into {tgt_repo} with cd is blocked because the session stays at the lane's root, and "
+                                        f"nothing needs to run from inside a repo. Use `lane-run {tgt_repo} <cmd…>` for builds and tests, "
+                                        f"`lane-gh {tgt_repo} <args…>` for GitHub, `git -C {tgt_repo} …` for git, and {tgt_repo}/path/to/file "
+                                        f"for files.")
                         continue
                     if tgt == REPOS or tgt.startswith(REPOS + "/"):
-                        deny(event, f"{os.path.relpath(tgt, AD)} is a read-only mirror; do not cd into it. Work happens in a "
-                                    f"lane: EnterWorktree name=\"<id>\". Read it in place with `git -C` or absolute paths.")
+                        deny(event, f"Changing into {os.path.relpath(tgt, AD)} with cd is blocked because it is a read-only mirror. Read it "
+                                    f"in place with `git -C` or absolute paths; work happens in a lane, and to work in one, "
+                                    + P("enter", lane="<id>") + ".")
                     lane_t = lane_of(tgt)
                     if lane_t:
-                        deny(event, f"Do not cd into a lane — that skips the resume and the scope that come with it. "
-                                    f"Use EnterWorktree name=\"{lane_t}\" instead.")
+                        deny(event, f"Changing into lane '{lane_t}' with cd is blocked because it skips the resume and the scope that "
+                                    f"come with entering it. To work in it, " + P("enter", lane=lane_t) + ".")
         # secrets: deny by default. Listing the readers meant `dd`, `gpg -d`, `git show HEAD:.env` and
         # anything else unlisted got straight through. A statement that names a secret passes only if its command is
         # one of the few that touch metadata (see secret_safe_stmt). $( ), backticks and ( ) are statements of
@@ -2677,11 +2709,11 @@ if event == PRE_TOOL:
             toks = names_secret(st)
             if toks:
                 if not (secret_safe_stmt(st) or cp_template_ok(st, cur)):
-                    deny(event, (WRITE_SECRET_MSG if secret_write_only(st, toks) else SECRET_MSG) + f" (command references {', '.join(toks[:6])})")
+                    deny(event, write_secret_msg(toks) if secret_write_only(st, toks) else secret_msg(f"Reading {_names(toks)}", toks[0]))
                 c = st.pipe_to
                 while c is not None:
                     if consumer_dangerous(c):
-                        deny(event, SECRET_MSG + f" (the name {toks[0]} is piped into a command that reads or runs it)")
+                        deny(event, secret_msg(f"Piping the name {toks[0]} into a command that reads or runs it", toks[0]))
                     c = c.pipe_to
             why = xargs_refusal(st) or interp_refusal(st) or tree_refusal(st) or git_grep_refusal(st)
             if why: deny(event, why)
@@ -2701,10 +2733,11 @@ if event == PRE_TOOL:
         fp = tool.file
         rp = os.path.realpath(fp) if fp else ""
         if rp.startswith(REPOS + "/") and (tool.kind is not Kind.READ or cur):
-            deny(event, f"{REPOS}/ is the read-only mirror. Work in the lane worktree under lanes/ (scripts/lane-start or lane-resume).")
+            deny(event, f"Using {REPOS}/ from here is blocked because it is the read-only mirror. Work in the lane's worktree under "
+                        f"lanes/ (scripts/lane-start or lane-resume makes it).")
         target = lane_of(rp)
         if cur and target and target != cur:
-            deny(event, f"'{target}' is a different lane. This session is in '{cur}'. Ask __OWNER__ to add that repo with scripts/lane-with {cur} <repo>, or switch lanes.")
+            deny(event, OTHER_LANE_FILE.format(target=target, cur=cur))
         if cur and target == cur:
             repo = repo_of(rp, cur); extra = None
             here = repo_of(cwd, cur)  # the repo the session stands in loads its own instructions natively
@@ -2716,7 +2749,7 @@ if event == PRE_TOOL:
     if tool.kind in (Kind.LIST, Kind.SEARCH) and cur:
         target = lane_of(abs_of(tool.root, cwd)) if tool.root else None
         if target and target != cur:
-            deny(event, f"'{target}' is a different lane. This session is in '{cur}'. Ask __OWNER__ to add that repo with scripts/lane-with {cur} <repo>, or switch lanes.")
+            deny(event, OTHER_LANE_FILE.format(target=target, cur=cur))
     answer(event, Decision.none(pre_approved(tool, stmts, OURS)))
 
 # ------------------------------------------------------------ PostToolUse: touched files
@@ -2740,15 +2773,20 @@ if event == POST_TOOL:
             except OSError: pass
     answer(event, Decision.none())
 
-KEEP_RULES = ("Preserve through compaction — the session is in lane '%s' at %s.\n"
-              "Rules that still apply after this compaction:\n"
-              "  - the only way into a lane is EnterWorktree name=\"<id>\"; never cd into one\n"
-              "  - work only under lanes/%s/; repos/ are read-only mirrors; other lanes are out of bounds\n"
-              "  - nothing outside the control plane is readable; attach it with lane-ref and read it under refs/\n"
-              "  - never change a git remote, never move a default branch, ask before any commit or a push to main\n"
-              "  - memories go through lane-memory; __OWNER__ chooses the scope\n"
-              "  - old checkout paths in earlier turns are frozen copies; they all mean this worktree now\n"
-              "Its spec:\n%s")
+# What a session does when the guard refuses a call. Said each step to an agent with no compaction event (in its rules file too).
+ON_REFUSAL = ("when Repolane blocks a call, tell __OWNER__ in one plain sentence what was blocked and why, offer the allowed route "
+              "the message names, and do not try another way to do the same thing")
+def keep_rules(lane, where, spec, every_step=False):
+    """The lane's rules, restated: once after a compaction, or before every step for an agent that has no compaction event."""
+    head = (f"[lane] This session is in lane '{lane}' at {where}. Repolane's rules for it, restated before each step:" if every_step else
+            f"Preserve through compaction — the session is in lane '{lane}' at {where}.\nRules that still apply after this compaction:")
+    rules = [P("into_lane"),
+             f"work only under lanes/{lane}/; repos/ are read-only mirrors; other lanes are out of bounds",
+             "nothing outside the control plane is readable; attach it with lane-ref and read it under refs/",
+             "never change a git remote, never move a default branch, ask before any commit or a push to main",
+             "memories go through lane-memory; __OWNER__ chooses the scope"]
+    rules += [ON_REFUSAL] if every_step else ["old checkout paths in earlier turns are frozen copies; they all mean this worktree now"]
+    return R.words(head + "\n" + "".join(f"  - {r}\n" for r in rules) + "Its spec:\n") + spec
 # --------------------------------------------------------- UserPromptSubmit: one-line state
 if event == PROMPT:
     AGENT.record_session(payload, cur, CACHE)
@@ -2762,7 +2800,7 @@ if event == PROMPT:
             pre = memory_brief(cur) + "\n\n"
         if not _once:
             spec = re.split(r"^## Log\b", read(f"{LANES_DIR}/{cur}.md", 8000), maxsplit=1, flags=re.M)[0].strip()   # the log is not worth repeating each step
-            pre = (R.words(KEEP_RULES % (cur, cwd, cur, "")).rstrip() + "\n" + spec + "\n"
+            pre = (keep_rules(cur, cwd, "", every_step=True).rstrip() + "\n" + spec + "\n"
                    f"Lane commands (lane-brief, lane-park, lane-memory, …) are on PATH: call them by name. Park with lane-park {cur} \"<note>\" before they switch away.\n\n"
                    + "".join(rules_brief(cur, r) + "\n\n" for r in st["rules"]) + pre)
         repos_here = lane_repo_dirs(cur)
@@ -2781,13 +2819,14 @@ if event == PROMPT:
                    f"  git in a repo:    git -C <repo> …\n"
                    f"  run anything in a repo:  lane-run <repo> <cmd…>   ·   GitHub: lane-gh <repo> <args…>\n"
                    f"  do NOT cd into a repo — you never need to, and the hook refuses it\n"
-                   f"  NEVER ExitWorktree/EnterWorktree to change repo — a cd does it and keeps the lane.")
+                   f"  " + P("no_hop"))
         spec = f"{LANES_DIR}/{cur}.md" if R.workspace else f"registry/lanes/{cur}.md"
         context(event, pre + f"STATE of lane {cur} (every repo in it; * = where you are: {rel}). Report state only in this form:\n"
                        + state_block(cur, cwd) + R.words(how) +
                        R.words(f"\nSpec: {spec}. Never mention repos/ or the old checkouts."))
     if os.path.realpath(cwd) == os.path.realpath(AD):
-        context(event, "[lane] at the dispatcher root, no lane entered. If this request is code work on a repo, first offer/enter a lane (EnterWorktree) and say so; do not edit code from here.")
+        context(event, f"[lane] at the dispatcher root, no lane entered. If this request is code work on a repo, {P('offer_lane')}; do not edit "
+                       f"code from here." + ("" if _once else f" And {ON_REFUSAL}."))
     answer(event, Decision.none())
 
 # --------------------------------------------------------------- PreCompact: keep the spec
@@ -2799,7 +2838,7 @@ if event == PRE_COMPACT:
     except OSError: pass
     if cur and os.path.exists(f"{LANES_DIR}/{cur}.md"):
         spec = open(f"{LANES_DIR}/{cur}.md").read()
-        context(event, R.words(KEEP_RULES) % (cur, cwd, cur, spec))
+        context(event, keep_rules(cur, cwd, spec))
     sys.exit(0)
 
 def log_session(what):

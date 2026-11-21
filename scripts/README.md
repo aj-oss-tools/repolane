@@ -33,7 +33,7 @@ can tell you to type `lane-brief <id>` and have it work from any directory.
 | `lane-board` | one line: hands over to `board/server.py` |
 | `branch-audit` | writes `registry/branch-audit.md` — branches with no upstream or unpushed work |
 | `lane-nested` | find (and with `--fix`, remove) worktrees sitting inside another worktree |
-| `sessions` | past Claude conversations for a repo, newest first |
+| `sessions` | past conversations for a repo, newest first, and how to pick each one up |
 | `lane-find` | which lane touched a file, branch, commit or note — across every lane |
 
 **Reaching into a repo without moving the session**
@@ -113,12 +113,12 @@ default (`agents/__init__.py`), and a workspace opts in to another with `lane in
 
 | | |
 |---|---|
-| `base.py` | the neutral types (`Event`, `ToolCall`, `Decision`, `Capability`) and the `AgentAdapter` base class |
+| `base.py` | the neutral types (`Event`, `ToolCall`, `Decision`, `Capability`) and the `AgentAdapter` base class, with its `phrases`: what only that agent has (how a session gets into a lane, leaves one), which the guard's messages ask for instead of naming a tool |
 | `claude.py` | `ClaudeAdapter`: reads the hook body, writes the answer, knows the transcripts. The guard loads it on every tool call, so it stays small |
 | `claude_setup.py` | Claude Code's files: hooks and approvals in the settings, status line, slash commands, `CLAUDE.md`, a lane's `settings.local.json`. Loaded only to install; `roots.py` passes its names on to the commands that use them |
 | `cli.py` | `lane agent <action>`: what bash needs to ask. Read-only, because a session can run it |
 | `install.py` | what `lib.sh` calls to write a lane's agent files. Not reachable through `lane agent` |
-| `antigravity.py`, `antigravity_setup.py` | `AntigravityAdapter`, for a workspace with `agent: antigravity` in its config: `agy`'s hook bodies and answers, and `.agents/hooks.json` and `AGENTS.md` in every session folder |
+| `antigravity.py`, `antigravity_setup.py` | `AntigravityAdapter`, for a workspace with `agent: antigravity` in its config: the hook bodies and answers of `agy`, the Antigravity app and the IDE, which program ran a conversation, and `.agents/hooks.json` (running `lane` by absolute path) and `AGENTS.md` in every session folder |
 | `translate.py` | a hook call written for Claude Code, put to the guard the way `agy` sends it. What lets the guard suite and `lane doctor`'s probes judge both |
 
 ## Adding a command

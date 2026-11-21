@@ -14,7 +14,8 @@ A rail on the left holds them: Active lanes, Parked, Memory, and every lane in f
 (uncommitted, to push, to pull, behind its base, PR checks failing, clean), and the one thing to do
 next. Parked lanes sit below with their resume note. On the right: what wants a decision, memory
 drafts waiting for a scope, and recent conversations of the workspace's agent with a line to copy that resumes one
-(`claude --resume <id>`, or `agy --conversation <id>` in a workspace that uses Antigravity).
+(`claude --resume <id>`). In a workspace that uses Antigravity, a conversation agy ran has `agy --conversation <id>` to copy,
+and one the Antigravity app or IDE ran says where to open it.
 
 **A lane** is one piece of work. The repos it spans, the files you have changed (staged and
 unstaged), the diff of the one you picked, and a commit box. History shows this repo's commits or

@@ -20,6 +20,15 @@ try: X()
 except TypeError: print("TypeError")')"
 assert_eq "it has every capability but the ledger" "$(py 'print(len(Capability) - 1)')" "$(py 'print(len(a.capabilities))')"
 
+echo "-- phrases: what only one agent has, which the guard's messages ask for"
+assert_eq "every adapter fills in the same phrases" "True" "$(py 'print(len({tuple(sorted(agents.get(n).phrases)) for n in agents.REGISTERED}) == 1 and bool(a.phrases))')"
+assert_eq "Claude Code's way into a lane" 'enter it with EnterWorktree name="L1"' "$(py 'print(a.phrase("enter", lane="L1"))')"
+assert_eq "Antigravity's" "ask __OWNER__ to start a new session in its folder, lanes/L1/" "$(py 'print(agents.get("antigravity").phrase("enter", lane="L1"))')"
+assert_eq "no phrase of Antigravity's names a Claude Code tool" "" "$(py 'print(" ".join(k for k, v in agents.get("antigravity").phrases.items() if "Worktree" in v or "claude" in v.lower()))')"
+assert_eq "lane agent phrase fills one in" '`cd lanes/X && agy` in a terminal, or open lanes/X/ in the Antigravity app or IDE' "$(cd "$PLANE" && ./lane agent --agent antigravity phrase open_lane lane=X 2>&1)"
+assert_eq "an old Session still reads, with no program or folder" "('', '')" "$(py 'print((Session(1, "x", 1, "y").source, Session(1, "x", 1, "y").folder))')"
+assert_eq "Claude Code needs no hint per conversation" None "$(py 'print(a.resume_how(Session(1, "x", 1, "y", "cli", "/f")))')"
+
 echo "-- parse_event: events"
 for pair in SessionStart:session-start PreToolUse:pre-tool-use PostToolUse:post-tool-use UserPromptSubmit:user-prompt-submit \
             PreCompact:pre-compact SessionEnd:session-end WorktreeCreate:worktree-create WorktreeRemove:worktree-remove; do

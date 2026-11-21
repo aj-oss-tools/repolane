@@ -59,6 +59,13 @@ class ClaudeAdapter(AgentAdapter):
     resume_hint = "launch claude inside its worktree, then `claude --resume <id>`"
     resume_command = "claude --resume"
     launch = "claude"
+    phrases = {"enter": 'enter it with EnterWorktree name="{lane}"',
+               "leave": "leave with ExitWorktree keep",
+               "cd_why": "once it is out of the lane the way back is EnterWorktree, not cd, so one cd for convenience strands it",
+               "into_lane": 'the only way into a lane is EnterWorktree name="<id>"; never cd into one',
+               "no_hop": "NEVER ExitWorktree/EnterWorktree to change repo — every repo is already reachable from here.",
+               "offer_lane": "first offer/enter a lane (EnterWorktree) and say so",
+               "open_lane": "`cd lanes/{lane} && claude`"}
 
     def claims_pre_tool(self, raw):
         return bool(_PRE_TOOL_TEXT.search(raw))
