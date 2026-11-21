@@ -320,13 +320,13 @@ this tool's vocabulary — lanes, mirrors, the owner's name from `.repolane/conf
 names the command that would make it legitimate:
 
 ```
-That pushes to a default branch (main/master/develop). Ask John Doe first. If they agree,
-run it with the marker they can see: ALLOW_DEFAULT_BRANCH_PUSH=1 git push …
+Pushing to a protected branch (develop, main, master) is blocked until John Doe agrees. Ask them
+first; if they agree, run it with the marker they can see: ALLOW_DEFAULT_BRANCH_PUSH=1 git push …
 ```
 
 ```
-'SHOP-418' is a different lane. This session is in 'SHOP-412'. Ask John Doe to add that repo
-with scripts/lane-with SHOP-412 <repo>, or switch lanes.
+Reaching into lane 'SHOP-418' is blocked because this session is in 'SHOP-412', and other lanes
+are out of bounds. If the work needs that repo, ask John Doe to add it with lane-with SHOP-412 <repo>.
 ```
 
 If you see wording like that, no amount of approving prompts will help: the refusal is not a
@@ -353,7 +353,7 @@ lane ref SHOP-412 add ~/specs/checkout-v2
 ```
 
 Refs are read-only to the session by default — a write comes back with
-*"This is a read-only reference of lane 'SHOP-412'. Read it, do not change it."* If the session
+*"Changing this file is blocked because it is a read-only reference of lane 'SHOP-412'."* If the session
 genuinely should edit them, re-add with `--rw`, which replaces the existing entry:
 
 ```

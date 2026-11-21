@@ -4,7 +4,7 @@ _here=$(python3 -c 'import os,sys;print(os.path.dirname(os.path.realpath(sys.arg
 PRODUCT="${LANE_PRODUCT:-$(dirname "$_here")}"
 source "$_here/roots.sh"; lane_resolve_roots
 lane_words <<'TXT'
-Everything below is a script — instant, no model call. In a terminal type it as is; inside Claude prefix it with "! ".
+Everything below is a script — instant, no model call. In a terminal type it as is; in Claude Code, prefix it with "! ".
 
   lane status                          repos, lanes, drift
   lane brief [id]                      goal, resume note, commits, dirty files, memory index
@@ -13,7 +13,7 @@ Everything below is a script — instant, no model call. In a terminal type it a
 
   lane init                            set this machine up (safe to re-run)
   lane add <git-url|path> [name]       bring a repo under management
-  lane import [--list]                 past Claude conversations → a lane (optional)
+  lane import [--list]                 past Claude Code conversations → a lane (optional)
 
   lane start <id> <repo>[:<branch>][@<base>]   new lane; base is the default branch unless given
   lane with <id> <repo>[:<branch>][@<base>]    add a repo to a lane already started
@@ -29,7 +29,7 @@ Everything below is a script — instant, no model call. In a terminal type it a
   lane plan <a> <b> [opts]             preview a merge of two lanes — read-only, safe anywhere
   lane merge <a> <b> [--as <id>] --run do it (from the control plane root only)
 
-  lane sessions <repo|id> [n]          old conversations → then: claude --resume <session-id>
+  lane sessions <repo|id> [n]          old conversations, and how to pick each one up
   lane audit [repo]                    local-only branches → registry/branch-audit.md
   lane env <repo>                      check a repo's environment file is wired (names only)
   lane keys [path]                     variable NAMES in an env file (values are never readable)
@@ -37,7 +37,7 @@ Everything below is a script — instant, no model call. In a terminal type it a
   lane workspace                       regenerate editor workspace files
   lane doctor                          check the safety rules are working
 
-Ask Claude only for judgment: "brief me" (reads spec + memory), "which of these branches can go",
+Ask the agent only for judgment: "brief me" (reads spec + memory), "which of these branches can go",
 "start X on the backend" — it picks the id, runs lane start, enters the worktree, writes the Goal.
 It says which script it ran, every time.
 

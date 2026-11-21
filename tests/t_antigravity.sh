@@ -19,11 +19,18 @@ assert "nothing under Claude's home: no memory links" test ! -e "$T/claude/proje
 assert_not_contains "it says agy next" "$OUT" "  claude
 "
 assert_contains "and names the command" "$OUT" "  agy"
-for w in EnterWorktree ExitWorktree "claude --resume" "Claude Code" '`claude`'; do
+for w in EnterWorktree ExitWorktree "claude --resume" "Claude" '`claude`' "the agent"; do
   assert_not_contains "root AGENTS.md has no $w" "$(cat "$WS/AGENTS.md")" "$w"
 done
+assert_contains "AGENTS.md says what to do when a call is blocked" "$(cat "$WS/AGENTS.md")" "Do not try another way to do the same thing"
+assert_contains "and how a lane is opened in the app or the IDE" "$(cat "$WS/AGENTS.md")" "open \`lanes/<id>/\` in the Antigravity app or IDE"
 hk=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["repolane"]["PreToolUse"][0]["hooks"][0]["command"], d["repolane"]["PreToolUse"][0]["matcher"])' "$WS/.agents/hooks.json")
-assert_eq "the hook names its agent, and every tool reaches it" "lane hook --agent antigravity pre-tool-use *" "$hk"
+LAUNCHER=${hk%% *}
+assert_eq "the hook names its agent, and every tool reaches it" "$LAUNCHER hook --agent antigravity pre-tool-use *" "$hk"
+assert_contains "it runs lane by absolute path, not whatever lane is first on PATH" "$LAUNCHER" "/lane"
+case "$LAUNCHER" in /*) ok "the launcher path is absolute" ;; *) bad "the launcher path is absolute: $LAUNCHER" ;; esac
+assert "the launcher it names is the lane that installed it" test -x "$LAUNCHER"
+assert_eq "every hook runs that same launcher" 1 "$(python3 -c 'import json,sys,re;d=json.load(open(sys.argv[1]));print(len({h["command"].split(" hook ")[0] for v in d["repolane"].values() for g in v for h in (g.get("hooks") or [g])}))' "$WS/.agents/hooks.json")"
 assert_not_contains "no event of Claude's in the hook file" "$(cat "$WS/.agents/hooks.json")" "SessionEnd"
 L "$WS" agent name; assert_eq "lane agent names it" antigravity "$OUT"
 L "$WS" agent has enter-lane; assert_eq "no ENTER_LANE" 1 "$RC"
@@ -88,6 +95,17 @@ D(){ H "$1" pre-tool-use "$(pre "$1" "$2" "$3")" | dec; }
 c(){ python3 -c 'import json,sys;print(json.dumps({"CommandLine":sys.argv[1]}))' "$1"; }
 p(){ python3 -c 'import json,sys;print(json.dumps({"Path":sys.argv[1]}))' "$1"; }
 assert_eq "a secret by command: deny" deny "$(D "$LR" run_command "$(c 'cat api/.env')")"
+why(){ H "$1" pre-tool-use "$(pre "$1" "$2" "$3")" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("reason",""))'; }
+r=$(why "$LR" run_command "$(c 'cat api/.env > leak.txt')")
+assert_contains "the refusal starts with what was blocked and why" "$r" "Reading api/.env is blocked because secret values never enter the conversation"
+assert_contains "then what to do instead, aimed at that file" "$r" "Use \`lane-env-keys api/.env\` for the variable names"
+for w in Claude "the agent" "(command references" EnterWorktree; do assert_not_contains "the refusal has no $w" "$r" "$w"; done
+r=$(why "$LR" run_command "$(c 'cd /tmp')")
+assert_contains "a cd out of the lane says how agy works instead" "$r" "this session's scope is the lane's folder"
+assert_not_contains "and names no tool agy does not have" "$r" "EnterWorktree"
+r=$(why "$WS" read_file "$(p "$LR/api/a.txt")")
+assert_contains "from the root, a lane is opened in a new session" "$r" "start a new session in its folder, lanes/L1/"
+assert_not_contains "never EnterWorktree" "$r" "EnterWorktree"
 assert_eq "a push to main: deny" deny "$(D "$LR" run_command "$(c 'git -C api push origin main')")"
 assert_eq "ordinary work: ask, agy's own check decides" ask "$(D "$LR" run_command "$(c 'git -C api status')")"
 assert_eq "a read-only lane command: auto_approve" auto_approve "$(D "$LR" run_command "$(c 'lane-status')")"
@@ -199,7 +217,10 @@ assert_contains "and again on the next step" "$c2" "STATE of lane L1"
 assert_contains "the rules again" "$c2" "work only under lanes/L1/"
 assert_contains "memory again: yesterday's ephemeral message is gone" "$c2" "MEMORY"
 ctxroot=$(ctx "$WS" c9 0); assert_contains "at the root too" "$ctxroot" "dispatcher root"
-for t in "$c1" "$ctxroot"; do for w in EnterWorktree ExitWorktree "claude --resume" Claude; do assert_not_contains "context has no $w" "$t" "$w"; done; done
+for t in "$c1" "$ctxroot"; do for w in EnterWorktree ExitWorktree "claude --resume" Claude compaction; do assert_not_contains "context has no $w" "$t" "$w"; done; done
+assert_contains "the rules say they are restated each step" "$c1" "restated before each step"
+assert_contains "each step says what to do when a call is blocked" "$c1" "do not try another way to do the same thing"
+assert_contains "at the root too" "$ctxroot" "do not try another way to do the same thing"
 assert_contains "a first touch of a repo brings its rules on the next step" "$(printf '%s' x >/dev/null; D "$LR" edit_file "$(p "$WS/lanes/L1/web/README.md")" >/dev/null; ctx "$LR" c1 2)" "RULES for web"
 assert_contains "the lane's goal reaches the model each step" "$c2" "## Goal"
 assert_contains "and the lane commands" "$c2" "lane-park L1"
@@ -209,16 +230,74 @@ assert_eq "a session in a lane puts nothing in the chat at the start" "{}" "$ss"
 ss=$(H "$WS" session-start "$(inv "$WS" c9 0)")
 assert_contains "at the root, SessionStart injects a userMessage" "$ss" '"userMessage"'
 assert_not_contains "never a systemMessage" "$ss" "systemMessage"
-for w in EnterWorktree ExitWorktree "claude --resume"; do assert_not_contains "the dispatcher text has no $w" "$ss" "$w"; done
+for w in EnterWorktree ExitWorktree "claude --resume" Claude "! lane-menu"; do assert_not_contains "the dispatcher text has no $w" "$ss" "$w"; done
+assert_contains "it says how a lane is opened, in the app and the IDE too" "$ss" "in the Antigravity app or IDE"
+assert_contains "and what to do when a call is blocked" "$ss" "do not try another way to do the same thing"
+assert_contains "and names agy's rules file" "$ss" "The rules: AGENTS.md"
 assert_contains "the dispatcher text is the board" "$ss" "L1"
 echo "-- past conversations"
 H "$LR" user-prompt-submit "$(python3 -c 'import json,sys;print(json.dumps({"conversationId":"c1","workspacePaths":[sys.argv[1]],"invocationNum":0,"lastUserInput":"## lane — injected text"}))' "$LR")" >/dev/null
-L "$WS" sessions L1; assert_contains "a conversation is filed under its lane" "$OUT" "c1"; assert_contains "it says how to resume" "$OUT" "agy --conversation"; assert_contains "with what was said" "$OUT" "fix the login"
+L "$WS" sessions L1; assert_contains "a conversation is filed under its lane" "$OUT" "c1"; assert_contains "with what was said" "$OUT" "fix the login"
+assert_contains "the ledger notes which program ran it" "$(cat "$WS/.repolane/cache/conversations.jsonl")" '"source": "unknown"'
+assert_contains "a conversation nobody knows the program of gets a neutral hint" "$OUT" "open: the Antigravity app or IDE it was started in (from agy: \`agy --conversation c1\` in the lane's folder)"
 assert_not_contains "session-start's own text is not taken for what they said" "$OUT" "injected text"
 assert_not_contains "not claude" "$OUT" "claude --resume"
 L "$WS" sessions api; assert_contains "and under the repo" "$OUT" "c1"
 L "$WS" sessions T1; assert_not_contains "not under another lane" "$OUT" "c1  "
 assert "the ledger is under the workspace" test -f "$WS/.repolane/cache/conversations.jsonl"
+echo "-- which program ran a conversation"
+# The hook looks at the processes above it. Each fake program below is a script at the path the real one has, which runs the hook
+# as its child, so the process chain is the real shape.
+fake(){ mkdir -p "$(dirname "$1")"; printf '#!/usr/bin/env bash\ncd "$LANEDIR/.agents" && env -u LANE_WORKSPACE -u LANE_PRODUCT lane hook --agent antigravity user-prompt-submit\nexit $?\n' > "$1"; chmod +x "$1"; }
+APP="$T/Applications/Antigravity.app/Contents/Resources/bin/language_server"
+IDE="$T/Applications/Antigravity IDE.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm"
+CLI="$T/cli-bin/agy"
+for f in "$APP" "$IDE" "$CLI"; do fake "$f"; done
+first(){ python3 -c 'import json,sys;print(json.dumps({"conversationId":sys.argv[2],"workspacePaths":[sys.argv[1]],"invocationNum":0,"lastUserInput":sys.argv[3]}))' "$1" "$2" "$3"; }
+first "$LR" app-conv-1 "asked in the app" | LANEDIR="$LR" "$APP" >/dev/null 2>&1
+first "$LR" ide-conv-1 "asked in the ide" | LANEDIR="$LR" "$IDE" >/dev/null 2>&1
+first "$LR" cli-conv-1 "asked in agy" | LANEDIR="$LR" "$CLI" >/dev/null 2>&1
+src(){ python3 -c 'import json,sys
+for l in open(sys.argv[1]):
+    r=json.loads(l)
+    if r["id"]==sys.argv[2]: print(r.get("source","-"))' "$WS/.repolane/cache/conversations.jsonl" "$1" | tail -1; }
+assert_eq "under the Antigravity app's language server: app" app "$(src app-conv-1)"
+assert_eq "under Antigravity IDE's extension: ide" ide "$(src ide-conv-1)"
+assert_eq "under agy: cli" cli "$(src cli-conv-1)"
+printf '%s\n' '{"id": "old-conv-1", "lane": "L1", "folder": "", "at": 1, "said": "from before sources"}' >> "$WS/.repolane/cache/conversations.jsonl"
+L "$WS" sessions L1 20
+assert_contains "app: open it from the app's conversation list" "$OUT" "open: the Antigravity app's conversation list"
+assert_contains "ide: open it in the IDE's agent panel" "$OUT" "open: Antigravity IDE's agent panel"
+assert_contains "cli: the command, run in the folder it was started in" "$OUT" "run: cd $LR && agy --conversation cli-conv-1"
+assert_contains "an entry from before sources were recorded still lists" "$OUT" "from before sources"
+assert_contains "with the neutral hint" "$OUT" "agy --conversation old-conv-1"
+assert_eq "one hint per conversation" "$(printf '%s\n' "$OUT" | grep -c ' turns ')" "$(printf '%s\n' "$OUT" | grep -cE '^      (run|open): ')"
+assert_eq "the run_source of a process that is gone is unknown" unknown "$(cd "$PROD/scripts" && python3 -B -c 'from agents.antigravity import run_source; print(run_source(pid=99999999))')"
+assert_eq "classify knows nothing of an ordinary shell" None "$(cd "$PROD/scripts" && python3 -B -c 'from agents.antigravity import classify; print(classify("/bin/zsh -l"))')"
+
+echo "-- the hook command runs the lane that wrote it, whatever is on PATH"
+hookcmd=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["repolane"]["PreToolUse"][0]["hooks"][0]["command"])' "$LR/.agents/hooks.json")
+bare=$( (cd "$LR/.agents" && printf '%s' "$(pre "$LR" run_command "$(c 'cat api/.env')")" | env -i HOME="$HOME" PATH=/usr/bin:/bin sh -c "$hookcmd" 2>/dev/null) | dec)
+assert_eq "a GUI app's PATH with no lane on it still gets a refusal" deny "$bare"
+python3 - "$LR/.agents/hooks.json" <<'PY'
+import json,sys,re
+p=sys.argv[1]; d=json.load(open(p))
+def walk(v):
+    if isinstance(v,dict):
+        for k in v:
+            if k=="command": v[k]=re.sub(r"^\S+ hook","lane hook",v[k])
+            else: walk(v[k])
+    elif isinstance(v,list):
+        for x in v: walk(x)
+walk(d); json.dump(d,open(p,"w"),indent=2)
+PY
+assert_contains "the hooks.json of an earlier version, with a bare lane" "$(cat "$LR/.agents/hooks.json")" '"lane hook --agent antigravity pre-tool-use"'
+L "$WS" doctor; assert_not_contains "the doctor accepts it" "$OUT" "is not the one Repolane wrote"
+L "$WS" resume L1; assert_contains "lane resume rewrites it with the absolute path" "$(cat "$LR/.agents/hooks.json")" "\"$LAUNCHER hook --agent antigravity pre-tool-use\""
+sed -i.bak "s#$LAUNCHER#$T/gone/lane#" "$LR/.agents/hooks.json"; rm -f "$LR/.agents/hooks.json.bak"
+L "$WS" doctor; assert_eq "a launcher that is gone fails the doctor" 1 "$RC"; assert_contains "and says the session is unguarded" "$OUT" "which is not there any more"
+L "$WS" resume L1; assert_contains "lane resume mends it" "$(cat "$LR/.agents/hooks.json")" "$LAUNCHER hook"
+
 echo "-- the end of a turn"
 stop(){ python3 -c 'import json,sys;print(json.dumps({"conversationId":"c1","workspacePaths":[sys.argv[1]],"fullyIdle":sys.argv[2]=="y","terminationReason":"NO_TOOL_CALL"}))' "$1" "$2"; }
 post(){ python3 -c 'import json,sys;print(json.dumps({"conversationId":"c1","workspacePaths":[sys.argv[1]],"toolCall":{"name":"edit_file","args":{"Path":sys.argv[2]}}}))' "$1" "$2"; }

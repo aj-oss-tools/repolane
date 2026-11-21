@@ -107,7 +107,7 @@ fi
 echo "## lane dispatcher — board at $(date '+%F %H:%M')"
 echo
 # REPOLANE.md never carries a name (it is the product's text); the owner is named here, at run time
-[ "$LANE_MODE" = workspace ] && { echo "Owner of this workspace: $OWNER (REPOLANE.md calls them \"the owner\")."; echo; }
+[ "$LANE_MODE" = workspace ] && { echo "Owner of this workspace: $OWNER ($(lane_can rules-import && echo REPOLANE.md || lane_agent rules-file) calls them \"the owner\")."; echo; }
 for f in "$LANES_DIR"/*.md; do [ -f "$f" ] || continue; id=$(basename "$f" .md)
   st=$(lane_get "$id" status); up=$(lane_get "$id" updated)
   line="- **$id** [$st, updated $up]"
@@ -122,6 +122,27 @@ done
 echo
 echo "Repos: $(ls "$REPOS" | tr '\n' ' ')"
 echo
+# An agent that cannot move a session into a lane gets its own instructions: the session stays where it started, and the owner
+# opens a lane in a new one. The text names its commands plainly, with nothing to translate.
+if ! lane_can enter-lane; then
+  cat <<TXT
+Commands: lane and the lane-* commands are on PATH; call them by name (e.g. lane-brief <id>).
+Workspace data: $DATA (registry, memory, knowledge, mirrors). The rules: $(lane_agent rules-file), here and in every lane folder.
+Dispatcher instructions (the full rules are in $(lane_agent rules-file), under "At the workspace root"):
+- Discuss before deciding: propose ids, repos, branches, deletions, global-config changes and design choices in one
+  line with a recommendation, then wait. Run directly only mechanical, reversible, explicitly requested steps.
+- Be a visible operator: every lane command you run and every lane file you change gets one line in your reply.
+- Fresh session: list the active lanes above, one line each, and ask which one or what new work to start.
+- This session stays here. To work in a lane, $OWNER starts a new session in its folder: $(lane_agent phrase open_lane lane='<id>').
+  New work: lane start <id> <repo>…, then the same.
+- Add a repo to a lane: lane with <id> <repo>. New repo under management: lane add. Old conversations: lane sessions
+  <repo|id> lists them and says where each one is picked up; pass that on, they cannot be opened from here.
+- When Repolane blocks a call, tell $OWNER in one plain sentence what was blocked and why, offer the allowed route the
+  message names, and do not try another way to do the same thing.
+- If asked what they can do, run lane menu and show its output.
+TXT
+  exit 0
+fi
 if [ "$LANE_MODE" = workspace ]; then
   echo "Commands: lane and the lane-* commands are on PATH; call them by name, here and after EnterWorktree (e.g. lane-brief <id>)."
   echo "Workspace data: $DATA (registry, memory, knowledge, mirrors). The rules: $DATA/REPOLANE.md, and LANE.md inside a lane."

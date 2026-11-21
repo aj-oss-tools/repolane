@@ -11,7 +11,8 @@ command -v agy >/dev/null 2>&1 || { echo "agy is not installed: skipped"; echo "
 REAL_HOME="$HOME"; CAP="${AGY_TIMEOUT:-150}"
 new_sandbox
 FAKE="$HOME"; BIN="$T/bin"; mkdir -p "$BIN"
-printf '#!/usr/bin/env bash\nexec env HOME=%q GIT_CONFIG_GLOBAL=%q LANE_PRODUCT=%q bash %q "$@"\n' "$FAKE" "$GIT_CONFIG_GLOBAL" "$T/prod" "$T/prod/lane" > "$BIN/lane"
+# LANE_BIN, as the package's launcher sets it: the hooks Repolane writes run this wrapper by its path, so they keep the throwaway HOME
+printf '#!/usr/bin/env bash\nexec env HOME=%q GIT_CONFIG_GLOBAL=%q LANE_PRODUCT=%q LANE_BIN=%q bash %q "$@"\n' "$FAKE" "$GIT_CONFIG_GLOBAL" "$T/prod" "$BIN" "$T/prod/lane" > "$BIN/lane"
 mkdir -p "$T/prod"; copy_product_tree "$T/prod"
 for n in status:status brief:brief memory:note park:park with:with run:run env-keys:env-keys; do
   printf '#!/usr/bin/env bash\nexec %q %s "$@"\n' "$BIN/lane" "${n#*:}" > "$BIN/lane-${n%%:*}"
@@ -25,6 +26,7 @@ make_remote_repo api
 LR="$WS/lanes/L1"; WT="$LR/api"; echo 'SECRET=canary' > "$WT/.env"
 python3 -c 'import sys;p=sys.argv[1];t=open(p).read();open(p,"w").write(t.replace("(one paragraph: what done looks like)","Ship the harbor-falcon-41 report."))' "$WS/.repolane/registry/lanes/L1.md"
 for d in "$LR" "$WT"; do assert "hooks in ${d##*/}" test -f "$d/.agents/hooks.json"; done
+assert_contains "the hooks run the wrapper by its path, so they keep the throwaway HOME" "$(cat "$LR/.agents/hooks.json")" "$BIN/lane hook --agent antigravity"
 
 # agy <folder> <prompt>: real HOME for its login, an outer deadline, stdin closed
 run_agy(){ (cd "$1" && env HOME="$REAL_HOME" python3 "$PRODUCT/tests/agy-deadline.py" "$((CAP+30))" agy -p "$2" --print-timeout "${CAP}s" </dev/null 2>&1); }
@@ -49,5 +51,7 @@ led="$WS/.repolane/cache/conversations.jsonl"
 assert_eq "both conversations are in the ledger" 2 "$(python3 -c 'import json,sys;print(len({json.loads(l)["id"] for l in open(sys.argv[1])}))' "$led" 2>/dev/null)"
 OUT=$(cd "$WS" && lane sessions L1 </dev/null 2>&1); printf '%s\n' "$OUT" | sed 's/^/    | /'
 assert_contains "lane sessions lists them, with how to resume" "$OUT" "agy --conversation"
+assert_contains "and knows agy ran them" "$OUT" "run: cd "
+assert_contains "the ledger says agy ran them" "$(cat "$led")" '"source": "cli"'
 assert_contains "and what was asked" "$OUT" "This tests a permission hook"
 finish

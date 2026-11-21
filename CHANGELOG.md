@@ -8,7 +8,17 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **The guard's refusals name no agent.** Each one reads on its own, in Claude Code and after Antigravity's "tool call denied by pre-tool hook:": what was blocked and why, then what to do instead. A refused read of `.env` now says `Reading .env is blocked because secret values never enter the conversation, even with permission.` and points `lane-env-keys` at that file, with no tail in parentheses. What only one agent has (how a session gets into a lane, or leaves one) comes from the adapter's phrases instead of rewriting Claude Code's text. The guard's decisions are unchanged.
+- **Antigravity's rules and context are written for Antigravity.** `AGENTS.md`, a lane's `AGENTS.md`, the text at the workspace root and the rules restated before each step name no Claude Code tool, say how the owner opens a lane in a new session (`agy`, the app or the IDE), and tell the session what to do when Repolane blocks a call: say what was blocked and why, offer the allowed route, and not try another way to the same end.
+- **The Antigravity app and Antigravity IDE are guarded through the same hooks as `agy`.** The hook records which of the three ran a conversation, and `lane sessions` and the board say where each one is picked up: `agy --conversation <id>` in its folder, the app's conversation list, or the IDE's agent panel. Conversations recorded before get a hint that covers all three.
+- The menu and the Antigravity board name no agent where they do not have to: the board calls it Antigravity, not `agy`.
+
+### Fixed
+
+- **An Antigravity session started from a desktop app could run unguarded.** `.agents/hooks.json` ran a bare `lane`, which a desktop app's `PATH` may not have, and otherwise ran whichever `lane` came first. Each hook now runs the `lane` that wrote it by absolute path. `lane upgrade` and `lane resume` rewrite existing files, and `lane doctor` accepts both forms and fails when the `lane` a hook names is gone.
+- The rules restated to a Claude Code session in a lane no longer say that a cd is the way to change repo, a line above the one that says never to cd into a repo.
 
 ## [0.12.1] — 2026-11-15
 
