@@ -39,7 +39,8 @@ for f in repolane/__init__.py repolane/cli.py $P/lane $P/VERSION $P/LICENSE $P/N
          $P/scripts/agents/antigravity.py $P/scripts/agents/antigravity_setup.py $P/scripts/agents/translate.py \
          $P/templates/antigravity/AGENTS.md $P/templates/antigravity/LANE.md \
          $P/templates/REPOLANE.md $P/templates/LANE.md $P/templates/config.yml $P/templates/env.sh \
-         $P/templates/claude/commands/status.md $P/templates/claude/commands/lane-start.md $P/templates/claude/agents/lane-manager.md; do
+         $P/templates/claude/commands/status.md $P/templates/claude/commands/lane-start.md $P/templates/claude/agents/lane-manager.md \
+         $P/scripts/agents/skills.py $P/templates/skills/lane-start/SKILL.md $P/templates/skills/repolane-setup/SKILL.md; do
   assert_contains "wheel has $f" "$names" "$f"
 done
 # every script the dispatcher maps to must be in the wheel, or `lane <cmd>` dies on an installed copy
@@ -50,7 +51,7 @@ for s in $cmds; do
 done
 assert_eq "wheel has every script a lane command runs" "" "$missing"
 # a clone's own slash commands run bin/ by path, which a workspace has none of: the workspace's are templates/claude/
-for x in tests/ docs/ .github/ registry/ memory/ repos/ lanes/ bin/ scripts/local/ scripts/release __pycache__ .git/ .claude/commands/ .claude/agents/; do
+for x in tests/ docs/ .github/ registry/ memory/ repos/ lanes/ bin/ scripts/local/ scripts/release __pycache__ .git/ .claude/commands/ .claude/agents/ skills/repolane-setup; do
   assert_not_contains "wheel has no $x" "$names" "$P/$x"
 done
 assert_eq "knowledge/ carries only the template, no user notes" "$P/knowledge/preferences.md.example" "$(printf '%s\n' "$names" | grep "^$P/knowledge/")"

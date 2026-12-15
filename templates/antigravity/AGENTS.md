@@ -28,9 +28,8 @@ its hook tells you where you are, the owner's name, the lane's goal and state, a
    shape. If a worktree is missing its env file, `lane-resume <id>` links it back; never create one.
 6. Never change a git remote, and never move or delete `main`, `master` or `develop`. New branches start from the default
    branch. A push to a default branch needs the owner's word; then run it as `ALLOW_DEFAULT_BRANCH_PUSH=1 git push …`.
-7. Memory goes through `lane-memory`. Write a draft with `lane-memory draft <slug> "<text>"`, ask the owner which scope it
-   belongs to (`lane`, `repo <repo>`, `cross`, `pref`) with a recommendation, then `lane-memory file <slug> <scope>`.
-   A lane's goal is set with `lane-memory goal "<text>"`.
+7. Memory goes through `lane-memory`, never a file write, and the owner picks its scope (`lane`, `repo <repo>`, `cross`,
+   `pref`). A lane's goal is set with `lane-memory goal <id> "<text>"`. The lane-memory skill has the steps.
 8. `.agents/`, this file and everything under `.repolane/` are Repolane's. A session does not change them; the owner does.
 9. Report git state only from the STATE block the hook sends.
 10. Talk plainly, in short sentences. Every lane command you run and every lane file you change gets one line in your reply.
@@ -42,15 +41,18 @@ The hook refuses some tool calls, and its message says why and what is allowed i
 - Do not try another way to do the same thing: no other tool, command or path to the same end. If the allowed route is
   not enough, ask the owner.
 
+## Skills
+The step-by-step workflows are Repolane's skills, in `.agents/skills/` here and in every lane: `lane-start`,
+`lane-resume`, `lane-finish`, `lane-memory`, `lane-cross-repo` and `repolane-setup`. Use the one that fits; every rule
+in this file still applies while you follow it.
+
 ## At the workspace root
 Your first message names the lanes, offers to continue one, start one or stay read-only, recommends one, and waits.
-- New work: propose the id, the repos and the base branch in one line, and wait. On a yes, run
-  `lane start <id> <repo>[:<branch>][@<base>] …`, draft the goal from what they said, save it with
-  `lane-memory goal "<text>"` once they agree, and tell them how to open the lane (rule 2).
-- Add a repo to a lane: `lane with <id> <repo>`. Bring a new repo under management: `lane add <git-url|path>`.
+- New work: propose the id, the repos and the base branch in one line, and wait (the lane-start skill). Then the owner
+  opens the lane in a new session (rule 2).
 - A lane's files are out of reach from here. `lane-brief <id>` and `lane-status` read them for you.
-- Past conversations: `lane sessions <repo|id>` lists them and says where each one is picked up. Pass that on.
-- Two lanes that are one piece of work: preview with `lane plan <a> <b>`. The merge itself, `lane merge … --run`, runs
-  only from here.
-- Leaving a lane: draft a resume note, and on their ok run `lane park <id> "<note>"`. Finishing: `lane done <id>`. It
-  refuses while something is dirty or unpushed; report why, and do not force it.
+- More repos, outside code, two lanes that are one: the lane-cross-repo skill. The merge itself, `lane merge … --run`,
+  runs only from here. Bring a new repo under management with `lane add <git-url|path>`.
+- Past conversations: the lane-resume skill. `lane sessions <repo|id>` says where each one is picked up; pass that on.
+- Leaving and finishing a lane: the lane-finish skill. `lane done <id>` refuses while something is dirty or unpushed;
+  report why, and do not force it.

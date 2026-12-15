@@ -123,6 +123,7 @@ class AntigravityAdapter(AgentAdapter):
     label = "Antigravity"
     resume_hint = "each one says where to pick it up"
     resume_command = "agy --conversation"
+    skills_dir = ".agents/skills"
     # A session is never moved: the owner starts one in the lane's folder, with agy, the Antigravity app or the IDE.
     phrases = {"enter": "ask __OWNER__ to start a new session in its folder, lanes/{lane}/",
                "leave": "ask __OWNER__ to end this session",
@@ -130,7 +131,10 @@ class AntigravityAdapter(AgentAdapter):
                "into_lane": "a session stays in the lane it was started in; never cd into another one",
                "no_hop": "NEVER end the session to change repo — every repo is already reachable from here.",
                "offer_lane": "first offer a lane (__OWNER__ starts a new session in its folder, lanes/<id>/) and say so",
-               "open_lane": "`cd lanes/{lane} && agy` in a terminal, or open lanes/{lane}/ in the Antigravity app or IDE"}
+               "open_lane": "`cd lanes/{lane} && agy` in a terminal, or open lanes/{lane}/ in the Antigravity app or IDE",
+               "resume": ("__OWNER__ follows the line under it: `run:` is a command to copy into a terminal (`agy --conversation <id>`, "
+                          "in the folder it was started in), and `open:` says where to find it (the Antigravity app's conversation "
+                          "list, or the IDE's agent panel)")}
     cred_dirs = (".gemini",)
     protects_config_at_root = True
     pre_approved = _PRE_APPROVED

@@ -8,8 +8,15 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ## [Unreleased]
 
+### Added
+
+- **Skills, for any agent.** Repolane's workflows ship as six skills in the open Agent Skills format: `lane-start`, `lane-resume`, `lane-finish`, `lane-memory`, `lane-cross-repo` and `repolane-setup`. They are written once, in `templates/skills/`, and each agent gets its own copy with the words only it has filled in: Claude Code's in `.claude/skills/`, Antigravity's in `.agents/skills/`, in the workspace root and every lane's folder, never in a worktree. `lane init` writes them, `lane upgrade` and `lane resume` rewrite them, `lane doctor` checks them, and they are kept out of git. A skill of the same name that is not Repolane's is never overwritten. Every session may read them and none may change them: the guard refuses it. `repolane-setup` stands on its own and is in the repo's `skills/` folder, to add to any agent before Repolane is installed. See [`docs/skills.md`](docs/skills.md).
+
 ### Changed
 
+- The rules every session gets (`REPOLANE.md`, `LANE.md`, `AGENTS.md`) point at the skills for step-by-step workflows instead of spelling them out. Every safety rule stays in them.
+- `/lane-start` and `/lane-resume` run the skills of the same name. The other slash commands are unchanged.
+- `lane init --help` lists `--agent antigravity`.
 - **The guard's refusals name no agent.** Each one reads on its own, in Claude Code and after Antigravity's "tool call denied by pre-tool hook:": what was blocked and why, then what to do instead. A refused read of `.env` now says `Reading .env is blocked because secret values never enter the conversation, even with permission.` and points `lane-env-keys` at that file, with no tail in parentheses. What only one agent has (how a session gets into a lane, or leaves one) comes from the adapter's phrases instead of rewriting Claude Code's text. The guard's decisions are unchanged.
 - **Antigravity's rules and context are written for Antigravity.** `AGENTS.md`, a lane's `AGENTS.md`, the text at the workspace root and the rules restated before each step name no Claude Code tool, say how the owner opens a lane in a new session (`agy`, the app or the IDE), and tell the session what to do when Repolane blocks a call: say what was blocked and why, offer the allowed route, and not try another way to the same end.
 - **The Antigravity app and Antigravity IDE are guarded through the same hooks as `agy`.** The hook records which of the three ran a conversation, and `lane sessions` and the board say where each one is picked up: `agy --conversation <id>` in its folder, the app's conversation list, or the IDE's agent panel. Conversations recorded before get a hint that covers all three.
@@ -19,6 +26,7 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 - **An Antigravity session started from a desktop app could run unguarded.** `.agents/hooks.json` ran a bare `lane`, which a desktop app's `PATH` may not have, and otherwise ran whichever `lane` came first. Each hook now runs the `lane` that wrote it by absolute path. `lane upgrade` and `lane resume` rewrite existing files, and `lane doctor` accepts both forms and fails when the `lane` a hook names is gone.
 - The rules restated to a Claude Code session in a lane no longer say that a cd is the way to change repo, a line above the one that says never to cd into a repo.
+- Antigravity's `AGENTS.md` told a session at the workspace root to save a new lane's goal with `lane-memory goal "<text>"`, which refuses there because it cannot tell which lane is meant. It now says `lane-memory goal <id> "<text>"`.
 
 ## [0.12.1] — 2026-11-15
 

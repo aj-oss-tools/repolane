@@ -279,6 +279,7 @@ and in this repo:
 | [`docs/commands.md`](docs/commands.md) | the full command reference |
 | [`docs/board.md`](docs/board.md) | the web board |
 | [`docs/antigravity.md`](docs/antigravity.md) | running Repolane with Antigravity CLI: what it writes, what is shared, what is not supported |
+| [`docs/skills.md`](docs/skills.md) | Repolane's skills: what each one is for, where each agent gets them, and adding `repolane-setup` to any agent |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | the ways it actually breaks, and how to recover |
 | [`docs/releasing.md`](docs/releasing.md) | how a merged PR actually becomes a release |
 | [`docs/extending.md`](docs/extending.md) | `.repolane/scripts/local/` custom commands, and `lane rules pull` for shared rules |

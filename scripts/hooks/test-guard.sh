@@ -1751,6 +1751,38 @@ endev sess-eeee; endcheck "33 and the same changed set again is not" 2
 echo "- 2026-01-01 09:00 parked: note" >> "$AD/registry/lanes/endlog.md"
 endev sess-ffff; endcheck "33 twin: after another entry the state line is logged again" 3
 
+section "skills: Repolane's are readable by every session and writable by none; anyone else's are left alone"
+# Repolane installs its skills in the root and in each lane's root (agents/skills.py); its SKILL.md carries the mark in its
+# frontmatter. A skill of the same name without it is the user's (or a repo's), and a worktree's skills are the repo's own.
+mkdir -p "$AD/templates" && cp -R "$SRC/templates/skills" "$AD/templates/skills" || die "cannot copy templates/skills"
+sk(){ mkdir -p "$(dirname "$1")" && printf -- '---\nname: %s\ndescription: d\n%s---\nbody\n' "$(basename "$(dirname "$1")")" "$2" > "$1"; }
+MARKED='metadata:
+  written-by: repolane
+'
+LS=$AD/lanes/docs/.claude/skills; RS=$AD/.claude/skills
+sk "$LS/lane-start/SKILL.md" "$MARKED"; sk "$RS/lane-start/SKILL.md" "$MARKED"
+sk "$RS/my-own/SKILL.md" ""; sk "$RS/lane-finish/SKILL.md" ""; sk "$W/.claude/skills/lane-start/SKILL.md" ""
+root_case(){ expect "$1" "from the root: $2 $3" "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"$2\",\"cwd\":\"$AD\",\"tool_input\":{\"$4\":$(j "$3")}}"; }
+file_case allow Read "$LS/lane-start/SKILL.md"
+file_case deny  Write "$LS/lane-start/SKILL.md"
+file_case deny  Edit "$LS/lane-start/SKILL.md"
+file_case deny  Write "$LS/lane-start/notes.md"
+file_case deny  Write "$LS/lane-memory/SKILL.md"
+file_case allow Edit "$W/.claude/skills/lane-start/SKILL.md"
+bash_case deny "echo x > $LS/lane-start/SKILL.md"
+bash_case deny "rm -rf $LS/lane-start"
+bash_case deny "rm -rf $LS"
+bash_case deny "cp /tmp/x $LS/lane-start/SKILL.md"
+bash_case pass "cat $LS/lane-start/SKILL.md"
+root_case pass Read "$RS/lane-start/SKILL.md" file_path
+root_case deny Write "$RS/lane-start/SKILL.md" file_path
+root_case deny Edit "$RS/lane-start/SKILL.md" file_path
+root_case deny Write "$RS/lane-resume/SKILL.md" file_path
+root_case deny Bash "rm -rf .claude/skills/lane-start" command
+root_case deny Bash "sed -i '' s/a/b/ .claude/skills/lane-start/SKILL.md" command
+root_case pass Write "$RS/my-own/SKILL.md" file_path
+root_case pass Edit "$RS/lane-finish/SKILL.md" file_path
+root_case pass Bash "cat .claude/skills/lane-start/SKILL.md" command
 section "performance: a 96 KB command is handled in well under a second"
 perf=$(HOME="$FAKEHOME" python3 - "$AD/scripts/hooks/guard.py" "$W" <<'PYEOF'
 import json, subprocess, sys, time

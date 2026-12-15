@@ -92,6 +92,7 @@ changes behaviour and leaves the docs describing the old behaviour is not finish
 | [`docs/rules.md`](docs/rules.md) | every refusal, and the failure behind it |
 | [`docs/commands.md`](docs/commands.md) | the full command reference |
 | [`docs/board.md`](docs/board.md) | the web board |
+| [`docs/skills.md`](docs/skills.md) | the skills: templates/skills/, where each agent gets them |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | the ways it breaks, and how to recover |
 | [`docs/releasing.md`](docs/releasing.md) | how a merged PR actually becomes a release |
 | [`docs/extending.md`](docs/extending.md) | `scripts/local/` custom commands, and `lane rules pull` for shared rules |

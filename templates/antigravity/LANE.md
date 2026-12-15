@@ -7,13 +7,13 @@ file and the owner's name are just above. Before each step the hook restates the
 These commands run without asking:
 
 - **The lane's goal.** When the owner says what this lane is for, save it in their words:
-      lane-memory goal "<the goal, in their words>"
-  It replaces the `## Goal` section of the lane file. For long text, `lane-memory goal -` reads it from stdin.
-- **Something worth remembering** (a fact, a decision, a preference): write a draft with
-      lane-memory draft <short-slug> "<what to remember>"
-  then ask the owner which scope it belongs to (`lane`, `repo <repo>`, `cross` or `pref`) with a recommendation, and
-  file it with `lane-memory file <short-slug> <scope>`. Never write memory files yourself.
-- **A resume note:** `lane-park <id> "<note>"` when they say park or switch away.
+  `lane-memory goal <id> "<the goal>"` (long text: `lane-memory goal <id> -` and the text on stdin).
+- **Something worth remembering:** `lane-memory draft <short-slug> "<what to remember>"`, then the owner picks the scope
+  and you file it with `lane-memory file`. Never write memory files yourself. The lane-memory skill has the steps.
+- **A resume note:** `lane-park <id> "<note>"` when they say park or switch away (the lane-finish skill).
+
+Repolane's skills are in this lane's `.agents/skills/`: lane-resume, lane-cross-repo, lane-memory, lane-finish and the
+rest. Use the one that fits; the rules below still apply.
 
 ## Rules inside a lane
 1. Stay at the lane's root. Never `cd` out of the lane or into a repo; reach a repo with `<repo>/…` paths,
