@@ -1800,7 +1800,43 @@ def session_config_msg(rp):
                 "from a session is how the rules get switched off silently. Ask __OWNER__ to change it.")
     return None
 
+SKILL_DIRS = tuple(dict.fromkeys(a.skills_dir for a in AGENTS if a.skills_dir))
+def skill_of(rp):
+    """(the skill's folder, its name) when rp is inside one of the skill folders Repolane installs into: the workspace root's or a
+    lane root's, in an agent's skills folder. Not a worktree's: those are the repo's own. Else None."""
+    for top in (AD, LANES):
+        if not rp.startswith(top + "/"): continue
+        rest = rp[len(top) + 1:].split("/")
+        if top == LANES:
+            if len(rest) < 2 or not os.path.isdir(f"{LANES}/{rest[0]}"): continue
+            base, rest = f"{LANES}/{rest[0]}", rest[1:]
+        else: base = AD
+        for d in SKILL_DIRS:
+            n = d.count("/") + 1
+            if rest[:n] == d.split("/") and len(rest) > n and rest[n]: return f"{base}/{d}/{rest[n]}", rest[n]
+            if rest == d.split("/"): return f"{base}/{d}", ""     # the skills folder itself: removing it removes them all
+    return None
+def skill_file_msg(rp):
+    """Writing into a skill Repolane installed is refused to every session, at the root too: Repolane rewrites it on upgrade, and a
+    session does not rewrite its own instructions. A skill of the user's by the same name (no Repolane mark) is theirs."""
+    hit = skill_of(rp)
+    if not hit: return None
+    folder, name = hit
+    from agents import skills as _skills
+    if not name:
+        mine = [n for n in _skills.names(PRODUCT) if os.path.exists(f"{folder}/{n}/SKILL.md") and _skills.is_ours(f"{folder}/{n}/SKILL.md")]
+        if not mine: return None
+        name = mine[0]
+    elif os.path.exists(f"{folder}/SKILL.md"):
+        if not _skills.is_ours(f"{folder}/SKILL.md"): return None
+    elif name not in _skills.names(PRODUCT) or (os.path.isdir(folder) and os.listdir(folder)): return None   # not one, or somebody else's
+    return (f"Changing the skill '{name}' is blocked because it is one of Repolane's: Repolane writes it, rewrites it when it is upgraded, "
+            "and a session does not rewrite its own instructions. Follow it as it is; if it is wrong, tell __OWNER__. A skill of their "
+            "own goes under another name.")
+
 def _write_verdict(rp, cur, cwd):
+    msg = skill_file_msg(rp)
+    if msg: return msg
     # A session's own hook config is never writable from inside a session: overwriting it
     # is how a lane switches its own guard off.
     msg = session_config_msg(rp)
@@ -2366,6 +2402,7 @@ def pre_approved(tool, stmts, ours):
     rp = os.path.realpath(abs_of(tool.file, cwd)) if tool.file else ""
     if not rp: return False
     if cur and rp == os.path.realpath(f"{LANES_DIR}/{cur}.md"): return tool.kind in (Kind.READ, Kind.WRITE)
+    if tool.kind is Kind.READ and skill_of(rp) and (not cur or not rp.startswith(LANES + "/") or rp.startswith(f"{LANES}/{cur}/")): return True
     return tool.kind is Kind.READ and any(rp.startswith(os.path.realpath(d) + "/") for d in (MEMORY, KNOWLEDGE, f"{CACHE}/memory-inbox"))
 
 if event == PRE_TOOL:
@@ -2404,6 +2441,8 @@ if event == PRE_TOOL:
     if tool.kind is Kind.WRITE:
         fp0 = tool.file
         rp0 = os.path.realpath(abs_of(fp0, cwd)) if fp0 else ""
+        msg = skill_file_msg(rp0) if rp0 else None
+        if msg: deny(event, msg)
         msg = session_config_msg(rp0) if rp0 else None
         if msg and (cur or rp0.startswith(LANES + "/") or AGENT.protects_config_at_root or _agent_key_file(rp0)): deny(event, msg)
         kind = plane_target(rp0) if rp0 else None

@@ -71,6 +71,7 @@ Three things at the top are yours and Claude Code's; everything Repolane keeps i
                              and anything of your own
   .claude/commands/          Repolane's slash commands (/status, /lane-brief, /lane-start, …), beside your own
   .claude/agents/            Repolane's agents (lane-manager, context-loader, branch-gardener), beside your own
+  .claude/skills/            Repolane's skills (lane-start, lane-resume, …), beside your own; see skills.md
   lanes/<id>/<repo>/         the worktrees: one folder per piece of work
   .repolane/
     REPOLANE.md              the rules every session here gets (through the import line in CLAUDE.md)
@@ -99,6 +100,9 @@ with the same name, or one of Repolane's you edited, is kept (`lane init` and `l
 delete stays deleted. Neither rule
 file carries your name; the hooks name you when a session starts.
 
+Repolane's skills go into `.claude/skills/`, here and in every lane's folder, and are rewritten with the rule files. A
+skill of your own by the same name is kept. [Skills](skills.md) has the details.
+
 The hooks in `.claude/settings.json` and in every lane's settings are commands (`lane hook pre-tool-use`,
 `lane hook session-start`, …), not paths into the installed package. That is why `lane` has to be on PATH for the
 hooks to work (see [Troubleshooting](troubleshooting.md#the-hooks-fail-because-lane-is-not-on-path)).
@@ -116,7 +120,8 @@ git remote add origin <your-private-repo> && git push -u origin main
 
 `lane init --git` ignores what is rebuilt on each machine: `/lanes/`, `/.repolane/repos/`, `/.repolane/cache/`,
 `/.repolane/registry/.shared-cache/` (the copy `lane rules pull` keeps), `/.claude/settings.local.json` and the editor
-workspace file `/lane.code-workspace`.
+workspace file `/lane.code-workspace`. Repolane's skills are kept out of git through `.git/info/exclude`, one line per
+skill, so a skill of your own in `.claude/skills/` can still be committed.
 
 | commit these: they are yours | Repolane refreshes these: commit them, never edit them |
 |---|---|
@@ -154,6 +159,8 @@ is not on the remote, so push lane branches you want to continue elsewhere.
   not a failure).
 - Repolane's slash commands and agents in `.claude/` are the installed version's (a file of your own by the same name
   is a note, and is never replaced).
+- Repolane's skills, in the root and every lane's folder, are the installed version's (a skill of your own by the same
+  name is a note, and is never replaced).
 - The status line: `lane statusline`, your own, or none (a note).
 
 Then it compiles the guard, fires its named probes at it, and checks every lane is wired to it. Each problem comes
@@ -175,7 +182,7 @@ is reinstalled with `uv tool install repolane@latest`, which also drops the pin.
 `lane upgrade` says so, prints the command to run, and exits non-zero; `--check` mentions a pinned uv install. It then
 refreshes every workspace in `planes.json` with the new
 version: the rule files and data migrations, Repolane's hooks in `.claude/settings.json` (your own keys and hooks
-kept), Repolane's slash commands and agents in `.claude/`, and every lane's `settings.local.json` and `CLAUDE.md`. Nothing you wrote is changed. It reports each
+kept), Repolane's slash commands, agents and skills, and every lane's `settings.local.json`, `CLAUDE.md` and skills. Nothing you wrote is changed. It reports each
 workspace and exits non-zero if one could not be refreshed.
 
 A registered folder that is gone is skipped and reported, and you are asked whether to drop it from the registry

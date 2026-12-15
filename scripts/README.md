@@ -119,6 +119,7 @@ default (`agents/__init__.py`), and a workspace opts in to another with `lane in
 | `cli.py` | `lane agent <action>`: what bash needs to ask. Read-only, because a session can run it |
 | `install.py` | what `lib.sh` calls to write a lane's agent files. Not reachable through `lane agent` |
 | `antigravity.py`, `antigravity_setup.py` | `AntigravityAdapter`, for a workspace with `agent: antigravity` in its config: the hook bodies and answers of `agy`, the Antigravity app and the IDE, which program ran a conversation, and `.agents/hooks.json` (running `lane` by absolute path) and `AGENTS.md` in every session folder |
+| `skills.py` | Repolane's skills (`templates/skills/`), each adapter's copy: the blanks filled from its `phrases`, Repolane's mark in the frontmatter, written to its `skills_dir` in the workspace root and each lane's root, never over a skill that is not Repolane's |
 | `translate.py` | a hook call written for Claude Code, put to the guard the way `agy` sends it. What lets the guard suite and `lane doctor`'s probes judge both |
 
 ## Adding a command

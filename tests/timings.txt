@@ -6,6 +6,7 @@ t_guard_agents.sh 344
 t_init_workspace.sh 102
 t_workspace.sh 75
 t_antigravity.sh 52
+t_skills.sh 45
 t_lifecycle.sh 47
 t_upgrade_package.sh 47
 t_migrate.sh 47

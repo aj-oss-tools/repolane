@@ -8,15 +8,15 @@ Claude Code does not let a session in a worktree use Edit or Write on anything o
 before any hook can help, so do not try. That includes the lane's own file under `.repolane/registry/lanes/` and the
 memory folders. Use these commands instead (they run without asking):
 
-- **Set or change the lane's Goal** — when the owner says what this lane is for ("the goal is …", "set the goal to …",
-  "this lane is about …"), save it with:
-      lane-memory goal "<the goal, in their words>"
-  It replaces the `## Goal` section of this lane's file. Long text: `lane-memory goal -` and the text on stdin.
-- **Remember something** (a fact, a decision, a preference worth keeping) — write a draft with:
-      lane-memory draft <short-slug> "<what to remember>"
-  then ask the owner which scope it belongs to (`lane` · `repo <repo>` · `cross` · `pref`) with a recommendation, and
-  file it with `lane-memory file <short-slug> <scope>`. Never write memory files yourself.
-- **A resume note or a status change** — `lane-park <id> "<note>"` when they say park or switch away.
+- **The lane's Goal** — when the owner says what this lane is for, save it in their words:
+  `lane-memory goal "<the goal, in their words>"` (long text: `lane-memory goal -` and the text on stdin).
+- **Something to remember** — `lane-memory draft <short-slug> "<what to remember>"`, then the owner picks the scope
+  and you file it with `lane-memory file`. Never write memory files yourself. The lane-memory skill has the steps.
+- **A resume note or a status change** — `lane-park <id> "<note>"` when they say park or switch away (the lane-finish
+  skill).
+
+Repolane's skills are in this lane's `.claude/skills/`: lane-resume, lane-cross-repo, lane-memory, lane-finish and the
+rest. Use the one that fits; the rules below still apply.
 
 ## Rules inside a lane
 1. Stay here. Never `cd` out of the lane; reach a repo with `<repo>/…` paths, `git -C <repo> …`,

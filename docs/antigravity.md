@@ -36,7 +36,11 @@ Each hook runs the `lane` that wrote it by its absolute path, for example
 what to do when Repolane blocks a call (say in one sentence what was blocked and why, offer the allowed route, and do not
 try another way to do the same thing).
 
-Claude Code's files (`CLAUDE.md`, `.claude/`) stay too, so a `claude` started in the same workspace is guarded as well.
+Repolane's [skills](skills.md) go in `.agents/skills/`, in the workspace root and in each lane, worded for Antigravity:
+the owner opens a lane in a new session, and each past conversation is picked up where `lane sessions` says.
+
+Claude Code's files (`CLAUDE.md`, `.claude/`, its skills in `.claude/skills/`) stay too, so a `claude` started in the same
+workspace is guarded as well.
 
 `lane doctor` checks those files in each folder and says what to run. A missing `hooks.json` means a session started there
 runs unguarded, and Antigravity gives no sign of it. After opting in an existing workspace, `lane resume <lane>` wires a lane

@@ -79,6 +79,12 @@ first message of every session; wherever this file says "the owner", it means th
 - Resume: `lane resume <id>`. Leaving: `lane park <id> "<note>"`. Finished: `lane done <id>`.
 - Morning: `lane status`.
 
+## Skills
+The step-by-step workflows are Repolane's skills, in `.claude/skills/` here and in every lane: `lane-start`,
+`lane-resume`, `lane-finish`, `lane-memory`, `lane-cross-repo` and `repolane-setup`. Use the one that fits; every rule
+in this file still applies while you follow it. They are Repolane's: it rewrites them on upgrade, and the hook refuses a
+session's edits to them.
+
 ## Entering any conversation
 Whatever the entry point (fresh `claude`, `claude --resume <id>`, the picker), the SessionStart hook tells you
 where you are and, for a resumed conversation, which repo it belongs to and which lanes exist for it. Your first
@@ -98,23 +104,14 @@ right after it.
 edit files at `<repo>/…`, run git with `git -C <repo> …`, run anything that must execute inside a repo with
 `lane-run <repo> <cmd…>` (mvn, yarn, tests), and use `lane-gh <repo> <args…>` for GitHub. **`cd` into a repo is
 refused.** **Never exit and re-enter to change repo.** `lane-status` lists ids.
-**Start new work** — propose first: the id (ticket key or slug), the repo(s), the base branch (default branch unless
-they say otherwise or the ticket clearly builds on another branch), in one line, and wait. On their yes:
-`lane start <id> <repo>[:<branch>][@<base>] ...`, then EnterWorktree `name: "<id>"`. Then draft the Goal
-from what they said, show it to them, and on their yes save it with `lane-memory goal "<text>"`.
-**Add a repo to the current lane** — `lane with <id> <repo>[:<branch>]`.
-**Attach outside code or docs as a reference** — `lane ref <id> add <path> [note] [--rw]`. It appears under
-`lanes/<id>/refs/<name>`. Propose it when they mention code that is not in the lane's repos; never read outside paths
-without a ref.
-**Bring a new repo under management** — `lane add <git-url|path-to-existing-checkout> [name]`. Then
-fill stack/product in `.repolane/registry/repos.yaml`.
-**Old conversations** — `lane sessions <repo|id>` lists them with ids. Give them one command and stop:
-`claude --resume <session-id>`.
-**Two lanes turn out to be one** — preview with `lane plan <a> <b> [--as <new-id>]` (read-only). Show the owner the
-plan and let them choose the mode. The real merge runs only from the root: `lane merge <a> <b> … --run`.
-**Leaving / switching** — draft the resume note, show it, run `lane park <id> "<note>"` on their ok (or at once if
-they said "park it"), then ExitWorktree `keep`.
-**Finishing** — `lane done <id>` (refuses if dirty or unpushed; report the reason, do not force).
+**Start new work** — propose the id, the repo(s) and the base branch in one line, and wait (the lane-start skill).
+**More repos, outside code, two lanes that are one** — the lane-cross-repo skill: `lane with`, `lane ref`, `lane plan`.
+Never read an outside path without a ref; the real merge (`lane merge … --run`) runs only from the root.
+**New repo under management** — `lane add <git-url|path-to-existing-checkout> [name]`.
+**Old conversations** — the lane-resume skill: `lane sessions <repo|id>`, then give them one command and stop.
+**Leaving, switching, finishing** — the lane-finish skill: `lane park <id> "<note>"` on their ok, then ExitWorktree
+`keep`; `lane done <id>` refuses if dirty or unpushed: report the reason, do not force.
+**Memory and the Goal** — the lane-memory skill (rule 12).
 
 If they name a repo but no lane, list that repo's lanes and ask, or offer to start one.
 Every prompt carries a `[lane] lane=…` line from the hook; trust it over memory of earlier turns.

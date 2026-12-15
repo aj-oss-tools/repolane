@@ -103,6 +103,7 @@ class AgentAdapter(abc.ABC):
     cred_dirs = ()     # folders under the home directory, beyond the shared list, that must never become a reference
     protects_config_at_root = False   # is its config refused to a session at the workspace root as well?
     pre_approved = ()  # commands the guard itself pre-approves; an agent with its own allow-list in settings leaves this empty
+    skills_dir = ""    # where it loads a folder's skills from (<name>/SKILL.md), relative to that folder; "" for none
 
     # Repolane's words for what only this agent has, filled into its messages: the guard's refusals and context name no
     # agent, and ask for these instead. Each is a phrase that fits inside a sentence.
@@ -113,6 +114,8 @@ class AgentAdapter(abc.ABC):
     #   no_hop            the rule against leaving to change repo, restated in the context
     #   offer_lane        what a dispatcher does before code work, after "If this request is code work on a repo, "
     #   open_lane (lane)  how the owner starts a session in lane {lane}, after "starts a new session in its folder: "
+    #   resume            how the owner picks one of `lane sessions`' conversations back up, after "To pick one back up, "
+    # The skills (templates/skills/) are filled in from these too, as {{key}}, for lane <id> (agents/skills.py).
     phrases = {}
 
     def has(self, capability): return capability in self.capabilities
@@ -120,6 +123,16 @@ class AgentAdapter(abc.ABC):
     def phrase(self, key, **kw):
         """One of `phrases`, with its blanks filled in."""
         return self.phrases[key].format(**kw)
+
+    def install_skills(self, product, folder):
+        """Repolane's skills (templates/skills/), this agent's copy, in a folder a session starts in. Returns (written, kept)."""
+        from agents import skills
+        return skills.install(self, product, folder)
+
+    def skills_state(self, product, folder):
+        """[(name, state)] of the skills in that folder (agents/skills.py says what each state means)."""
+        from agents import skills
+        return skills.state(self, product, folder) if self.skills_dir else []
 
     def say(self, text):
         """Shell text written with Claude Code's commands (the menu, the dispatcher instructions), in this agent's commands."""
