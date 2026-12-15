@@ -129,6 +129,12 @@ class AgentAdapter(abc.ABC):
         from agents import skills
         return skills.install(self, product, folder)
 
+    def exclude_workspace(self, product, ad):
+        """Keep the files Repolane writes for this agent at the workspace root, and rewrites, out of the workspace's git
+        status: `lane init --git` makes the repo after they are written. Files the owner commits are not listed."""
+        from agents import skills
+        if self.skills_dir: skills.exclude(ad, self, product)
+
     def skills_state(self, product, folder):
         """[(name, state)] of the skills in that folder (agents/skills.py says what each state means)."""
         from agents import skills

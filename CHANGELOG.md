@@ -14,7 +14,7 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ### Changed
 
-- The rules every session gets (`REPOLANE.md`, `LANE.md`, `AGENTS.md`) point at the skills for step-by-step workflows instead of spelling them out. Every safety rule stays in them.
+- **The rules every session loads are shorter.** `REPOLANE.md` is about 40% shorter and Antigravity's `AGENTS.md` about 30%; a lane's rules are shorter too. They keep every safety and scope rule, how a session gets into and out of a lane, and what to do when Repolane blocks a call. Command syntax and step-by-step workflows live in the skills, whose descriptions are kept short because every session reads them.
 - `/lane-start` and `/lane-resume` run the skills of the same name. The other slash commands are unchanged.
 - `lane init --help` lists `--agent antigravity`.
 - **The guard's refusals name no agent.** Each one reads on its own, in Claude Code and after Antigravity's "tool call denied by pre-tool hook:": what was blocked and why, then what to do instead. A refused read of `.env` now says `Reading .env is blocked because secret values never enter the conversation, even with permission.` and points `lane-env-keys` at that file, with no tail in parentheses. What only one agent has (how a session gets into a lane, or leaves one) comes from the adapter's phrases instead of rewriting Claude Code's text. The guard's decisions are unchanged.
@@ -27,6 +27,7 @@ written down. Inside a git checkout it also says how far past the release tag yo
 - **An Antigravity session started from a desktop app could run unguarded.** `.agents/hooks.json` ran a bare `lane`, which a desktop app's `PATH` may not have, and otherwise ran whichever `lane` came first. Each hook now runs the `lane` that wrote it by absolute path. `lane upgrade` and `lane resume` rewrite existing files, and `lane doctor` accepts both forms and fails when the `lane` a hook names is gone.
 - The rules restated to a Claude Code session in a lane no longer say that a cd is the way to change repo, a line above the one that says never to cd into a repo.
 - Antigravity's `AGENTS.md` told a session at the workspace root to save a new lane's goal with `lane-memory goal "<text>"`, which refuses there because it cannot tell which lane is meant. It now says `lane-memory goal <id> "<text>"`.
+- `lane init --git --agent antigravity` left the root's `.agents/hooks.json` and `AGENTS.md` showing in `git status`: they were written before the repo existed. Every file Repolane writes for an agent at the root, and its skills, are now excluded after `git init` too.
 
 ## [0.12.1] — 2026-11-15
 

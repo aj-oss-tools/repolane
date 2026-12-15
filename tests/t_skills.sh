@@ -25,7 +25,7 @@ print(sorted(d)); print(d.get("name","")); print(len(d.get("description","")))' 
   assert_eq "$n: frontmatter has exactly name and description" "['description', 'name']" "$(printf '%s\n' "$fm" | sed -n 1p)"
   assert_eq "$n: its name is its folder's" "$n" "$(printf '%s\n' "$fm" | sed -n 2p)"
   len=$(printf '%s\n' "$fm" | sed -n 3p)
-  assert "$n: a description that says when to use it (50 to 1024 characters, has $len)" test "$len" -ge 50 -a "$len" -le 1024
+  assert "$n: a short description, read by every session (80 to 250 characters, has $len)" test "$len" -ge 80 -a "$len" -le 250
   assert_contains "$n: the description says when" "$(sed -n 3p "$f")" "Use when"
   assert "$n: a name the spec allows" python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", sys.argv[1]) and len(sys.argv[1]) <= 64 else 1)' "$n"
   for w in EnterWorktree ExitWorktree AskUserQuestion TodoWrite "Bash(" "Edit(" "Read(" "allowed-tools" '$ARGUMENTS' "claude --resume" \
@@ -160,6 +160,20 @@ assert_not_contains "but writes a skill of its own name" "$(CH "$W1" "$(cl "$W1"
 assert_contains "Claude Code in a lane reads its lane's" "$(CH "$W1/lanes/L1" "$(cl "$W1/lanes/L1" Read "$W1/lanes/L1/.claude/skills/lane-start/SKILL.md")")" '"permissionDecision": "allow"'
 assert_contains "and cannot write it" "$(CH "$W1/lanes/L1" "$(cl "$W1/lanes/L1" Edit "$W1/lanes/L1/.claude/skills/lane-start/SKILL.md")")" '"permissionDecision": "deny"'
 assert_not_contains "a repo's own skill in its worktree stays the repo's to edit" "$(CH "$W1/lanes/L1" "$(cl "$W1/lanes/L1" Edit "$W1/lanes/L1/own/.claude/skills/lane-start/SKILL.md")")" '"deny"'
+
+echo "-- lane init --git: nothing Repolane writes for an agent at the root shows in git status"
+for ag in claude antigravity; do
+  W="$T/git-$ag"; mkdir -p "$W"
+  L "$T" init "$W" --owner Pat --yes --git --claude-home "$T/claude-git-$ag" $([ $ag = antigravity ] && echo --agent antigravity)
+  assert_eq "$ag: init --git" 0 "$RC"
+  st=$(git -C "$W" status --porcelain -uall)
+  for x in .agents/ AGENTS.md .claude/skills/; do assert_not_contains "$ag: $x is not in git status" "$st" "$x"; done
+  printf '%s\n' "$st" | sed 's/^?? //' > "$T/st-$ag"
+  git -C "$W" add -A; git -C "$W" -c user.name=t -c user.email=t@t commit -q -m ws
+  L "$W" doctor; L "$W" status
+  assert_eq "$ag: committed, it stays clean through lane commands" "" "$(git -C "$W" status --porcelain -uall)"
+done
+assert_eq "Antigravity adds nothing to commit at the root" "$(cat "$T/st-claude")" "$(cat "$T/st-antigravity")"
 
 echo "-- a clone gets none"
 init_plane >/dev/null 2>&1

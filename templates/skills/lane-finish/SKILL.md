@@ -1,6 +1,6 @@
 ---
 name: lane-finish
-description: Leave or close a lane in a Repolane workspace. Park it with a resume note (`lane park`), get each repo's branch pushed and its pull request opened in a merge order the owner agrees to (`lane-gh`), and finish it with `lane done` once everything is pushed. Use when the owner says park, stop for today, switch to something else, open the PRs, ship it, we are done, or clean this lane up.
+description: Park, ship or close a lane: resume note, push and open pull requests in merge order, `lane done`. Use when the owner says park, stop for today, switch, open the PRs, ship it, or we are done.
 ---
 
 # Park, ship or finish a lane
