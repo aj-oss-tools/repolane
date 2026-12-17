@@ -8,6 +8,10 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.13.0] — 2026-12-17
+
 ### Added
 
 - **Skills, for any agent.** Repolane's workflows ship as six skills in the open Agent Skills format: `lane-start`, `lane-resume`, `lane-finish`, `lane-memory`, `lane-cross-repo` and `repolane-setup`. They are written once, in `templates/skills/`, and each agent gets its own copy with the words only it has filled in: Claude Code's in `.claude/skills/`, Antigravity's in `.agents/skills/`, in the workspace root and every lane's folder, never in a worktree. `lane init` writes them, `lane upgrade` and `lane resume` rewrite them, `lane doctor` checks them, and they are kept out of git. A skill of the same name that is not Repolane's is never overwritten. Every session may read them and none may change them: the guard refuses it. `repolane-setup` stands on its own and is in the repo's `skills/` folder, to add to any agent before Repolane is installed. See [`docs/skills.md`](docs/skills.md).
@@ -880,7 +884,8 @@ paths that get walked every day.
   the board fetches its typefaces from Google Fonts, so "no network calls beyond its own server" was
   false; [`docs/board.md`](docs/board.md) now says so, and how to remove them.
 
-[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/aj-oss-tools/repolane/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/aj-oss-tools/repolane/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/aj-oss-tools/repolane/compare/v0.11.0...v0.11.1
