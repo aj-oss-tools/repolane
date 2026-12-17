@@ -37,6 +37,10 @@ store. Work in a worktree.
 Your own commands, rules, the registry, memory and `.claude/settings.json` are changed from a session started at
 the workspace root, not from inside a lane. A lane editing the rules that constrain it is how you lose the rules.
 
+Repolane's [skills](skills.md) are not edited by any session, at the root included: they are the workflow a session
+follows, Repolane rewrites them on upgrade, and a session does not rewrite its own instructions. Reading them is always
+allowed. A skill of your own by another name, or one a repo keeps in its worktree, is a file like any other.
+
 ## Secret files are denied by default
 
 The guard refuses the file tools and any Bash command naming a file it recognizes as a secret —

@@ -1,8 +1,7 @@
 ---
-description: Resume a lane: recreate worktrees and print state
-allowed-tools: Bash(lane-resume:*)
+description: Pick a lane back up: the lane-resume skill (lane-brief, lane resume, past conversations)
+argument-hint: <lane-id | repo>
 ---
-Output of `lane-resume $ARGUMENTS`:
-!`lane-resume $ARGUMENTS 2>&1`
+Lane or repo: $ARGUMENTS
 
-Show the output above verbatim in a code block. Add nothing unless it contains an error or a line marked !!, in which case add one sentence on the fix.
+Follow Repolane's lane-resume skill for it: read `.claude/skills/lane-resume/SKILL.md` and do what it says, step by step.

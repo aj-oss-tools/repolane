@@ -695,19 +695,30 @@ class TestAgyWorkspace(unittest.TestCase):
         st, b = self.call("/api/board")
         self.assertEqual(st, 200)
         a = b["agent"]
-        self.assertEqual((a["name"], a["label"], a["resume"]), ("antigravity", "agy", "agy --conversation"))
+        self.assertEqual((a["name"], a["label"], a["resume"]), ("antigravity", "Antigravity", "agy --conversation"))
         self.assertIn("conversation-ledger", a["capabilities"])
         for claude_only in ("memory-link", "import-conversations", "status-line"): self.assertNotIn(claude_only, a["capabilities"])
 
     def test_memory_hint_names_the_agent(self):
         st, m = self.call("/api/memory")
-        self.assertEqual(next(s["hint"] for s in m["scopes"] if s["id"] == "pref"), "how agy works with you")
+        self.assertEqual(next(s["hint"] for s in m["scopes"] if s["id"] == "pref"), "how Antigravity works with you")
 
     def test_ledger_conversation_listed_and_a_new_one_noticed(self):
         self.wait_for(self.IDS[0])
         self.note(self.IDS[1], "second prompt")   # the cache watches the ledger, so this must show without a restart
         self.wait_for(self.IDS[1])
         self.assertIn("second prompt", self.listed()["web"])
+
+    def test_each_conversation_says_where_to_pick_it_up(self):
+        """An entry from before sources were recorded gets the neutral hint; one agy ran gets the command to copy."""
+        self.wait_for(self.IDS[0])
+        cid = "33333333-cccc-4ccc-8ccc-333333333333"
+        with open(self.ledger, "a") as f:
+            f.write(json.dumps({"id": cid, "lane": "A1", "at": time.time(), "said": "third", "source": "cli", "folder": "/w/lanes/A1"}) + "\n")
+        self.wait_for(cid)
+        txt = self.listed()["web"]
+        self.assertIn("      open: the Antigravity app or IDE it was started in", txt)
+        self.assertIn(f"      run: cd /w/lanes/A1 && agy --conversation {cid}", txt)
 
 
 class TestDesignTokens(unittest.TestCase):

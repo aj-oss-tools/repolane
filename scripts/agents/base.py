@@ -53,7 +53,9 @@ Event = namedtuple("Event", "kind cwd session_id tool target malformed extra", d
 # What the agent's process has to do with an answer: print these and exit.
 Reply = namedtuple("Reply", "stdout stderr code", defaults=(None, None, 0))
 
-Session = namedtuple("Session", "last id turns first")   # ordered so a sort is newest last, then by id
+# ordered so a sort is newest last, then by id. source: which of the agent's programs ran it, when the agent has several
+# ("" when nobody knows); folder: where it was started. Both are for saying how to pick it back up.
+Session = namedtuple("Session", "last id turns first source folder", defaults=("", ""))
 
 # Where lib.sh's lane commands put things, for the adapter's installers.
 Layout = namedtuple("Layout", "ad product mode repos lanes_dir memory knowledge cache")
@@ -101,12 +103,51 @@ class AgentAdapter(abc.ABC):
     cred_dirs = ()     # folders under the home directory, beyond the shared list, that must never become a reference
     protects_config_at_root = False   # is its config refused to a session at the workspace root as well?
     pre_approved = ()  # commands the guard itself pre-approves; an agent with its own allow-list in settings leaves this empty
+    skills_dir = ""    # where it loads a folder's skills from (<name>/SKILL.md), relative to that folder; "" for none
+
+    # Repolane's words for what only this agent has, filled into its messages: the guard's refusals and context name no
+    # agent, and ask for these instead. Each is a phrase that fits inside a sentence.
+    #   enter     (lane)  how the session gets to work in lane {lane}, after "To work on it, "
+    #   leave             how a session leaves its lane, after "then "
+    #   cd_why            why a cd out of the lane is refused, after "a cd moves the session itself, and "
+    #   into_lane         the rule about lanes, restated in the context
+    #   no_hop            the rule against leaving to change repo, restated in the context
+    #   offer_lane        what a dispatcher does before code work, after "If this request is code work on a repo, "
+    #   open_lane (lane)  how the owner starts a session in lane {lane}, after "starts a new session in its folder: "
+    #   resume            how the owner picks one of `lane sessions`' conversations back up, after "To pick one back up, "
+    # The skills (templates/skills/) are filled in from these too, as {{key}}, for lane <id> (agents/skills.py).
+    phrases = {}
 
     def has(self, capability): return capability in self.capabilities
 
+    def phrase(self, key, **kw):
+        """One of `phrases`, with its blanks filled in."""
+        return self.phrases[key].format(**kw)
+
+    def install_skills(self, product, folder):
+        """Repolane's skills (templates/skills/), this agent's copy, in a folder a session starts in. Returns (written, kept)."""
+        from agents import skills
+        return skills.install(self, product, folder)
+
+    def exclude_workspace(self, product, ad):
+        """Keep the files Repolane writes for this agent at the workspace root, and rewrites, out of the workspace's git
+        status: `lane init --git` makes the repo after they are written. Files the owner commits are not listed."""
+        from agents import skills
+        if self.skills_dir: skills.exclude(ad, self, product)
+
+    def skills_state(self, product, folder):
+        """[(name, state)] of the skills in that folder (agents/skills.py says what each state means)."""
+        from agents import skills
+        return skills.state(self, product, folder) if self.skills_dir else []
+
     def say(self, text):
-        """Repolane's text, which is written for Claude Code, in what this agent has."""
+        """Shell text written with Claude Code's commands (the menu, the dispatcher instructions), in this agent's commands."""
         return text
+
+    def resume_how(self, session):
+        """How a person picks this past conversation back up, when one line for all of them does not say it: ("run", a command
+        to copy) or ("open", where to find it). None when resume_hint says it for every conversation."""
+        return None
 
     def rule_matches(self, word, tool):
         """Does a project rule's `tool:` word name this call? The agent's own tool name, or the neutral kind."""

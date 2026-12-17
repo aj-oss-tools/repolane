@@ -240,8 +240,21 @@ def refresh(product, ad, force=False):
     for f in RULE_FILES:
         with open(f"{product}/templates/{f}") as fh: _write(f"{data}/{f}", fh.read())
     for a in _agents_of(ad): a.refresh_workspace(product, ad)
+    install_skills(product, ad)
     _write(f"{data}/version", want + "\n")
     return True
+
+
+def install_skills(product, ad):
+    """Repolane's skills in the workspace root, each agent's copy where it looks (agents/skills.py), kept out of git. Returns
+    the labels of what was written."""
+    from agents import skills
+    made = []
+    for a in _agents_of(ad):
+        written, _ = a.install_skills(product, ad)
+        skills.exclude(ad, a, product)
+        if written: made.append(f"{a.skills_dir}/ (Repolane's skills: {', '.join(written)})")
+    return made
 
 
 # ------------------------------------------------------------------------------------------- an empty workspace
@@ -291,6 +304,7 @@ def make_workspace(product, ad, owner="", agent=""):
     seed(f"{data}/env.sh", template("env.sh"))
     if agent and agent != "claude": _set_agent(ad, agent)
     for a in _agents_of(ad): made += a.install_workspace(product, ad, seed)
+    made += install_skills(product, ad)
     if refresh(product, ad):
         made.append(f".repolane/REPOLANE.md, .repolane/LANE.md (version {product_version(product)})")
     return made

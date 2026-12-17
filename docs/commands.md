@@ -38,7 +38,7 @@ non-interactive run never deletes, only reports what it found.
 | `lane brief <id>` | catch up on one piece of work |
 | `lane board` | the same thing in a browser — see [`docs/board.md`](board.md) |
 | `lane audit` | branches that look finished or stale |
-| `lane sessions <repo\|id>` | past Claude conversations — for a repo, unions every live and finished lane worktree, and notes conversations still sitting at its pre-Repolane checkout, not yet `lane import`ed |
+| `lane sessions <repo\|id>` | past conversations of the workspace's agent, and how to pick each one up — for a repo, unions every live and finished lane worktree, and notes Claude Code conversations still sitting at its pre-Repolane checkout, not yet `lane import`ed. In an Antigravity workspace each one says where it is picked up: `agy --conversation <id>`, the app or the IDE |
 | `lane find <text>` | which lane touched this file, branch, commit or note |
 
 ## Reaching into a repo
