@@ -1,6 +1,6 @@
 ---
 name: repolane-setup
-description: Install Repolane (the `lane` command) and set up a workspace for multi-repo work with a coding agent. Covers `pipx install repolane`, `lane init` (with `--agent antigravity` for Antigravity), `lane add` for each repo, starting the first lane, and `lane doctor` to check the wiring. Use when someone asks to install or set up Repolane, make a lane workspace, bring a repo under Repolane, use Repolane with Claude Code or Antigravity, or when `lane` is not found.
+description: Install Repolane (the `lane` command) and set up a workspace: pipx, `lane init`, `lane add`, `lane doctor`. Use when someone asks to install or set up Repolane, add a repo to it, or `lane` is not found.
 ---
 
 # Set up Repolane

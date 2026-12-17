@@ -604,8 +604,7 @@ def make_git(ad):
         if r.returncode != 0:
             raise RuntimeError("git init failed: " + (r.stderr.strip() or "?"))
         made.append("a git repo (nothing committed)")
-        from agents import skills
-        for a in agents_of(ad): skills.exclude(ad, a, PRODUCT)   # written before there was a repo to exclude them from
+        for a in agents_of(ad): a.exclude_workspace(PRODUCT, ad)   # written before there was a repo to exclude them from
     gi = f"{ad}/.gitignore"
     try:
         with open(gi) as fh: text = fh.read()

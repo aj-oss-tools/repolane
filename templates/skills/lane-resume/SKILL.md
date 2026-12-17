@@ -1,6 +1,6 @@
 ---
 name: lane-resume
-description: Pick work back up in a Repolane workspace. See which lanes exist (`lane-status`), catch up on one (`lane-brief`), bring back its worktrees (`lane resume`), find which lane touched a file or branch (`lane find`), and find a past conversation and how to reopen it (`lane-sessions`), whether it ran in a terminal, an app or an IDE. Use when the owner says continue, resume, pick up, where was I, what was I doing on X, or asks for an old conversation.
+description: Pick work back up: `lane-status`, `lane-brief`, `lane resume`, `lane find`, and past conversations. Use when the owner says continue, resume, where was I, or asks for an old conversation.
 ---
 
 # Resume a lane

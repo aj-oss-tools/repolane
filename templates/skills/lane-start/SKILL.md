@@ -1,6 +1,6 @@
 ---
 name: lane-start
-description: Start a new piece of work in a Repolane workspace. Propose a lane id, the repos and the base branch, run `lane start`, save the lane's goal with `lane-memory goal`, and get a session working in the lane. Use when the owner asks to build, fix or change something that no lane covers yet, says "start a lane", "new ticket" or "work on X in <repo>", or names a ticket key that has no lane.
+description: Start a new lane: propose its id, repos and base branch, run `lane start`, save its goal. Use when the owner asks for work no lane covers, says start a lane or new ticket, or names a ticket with no lane.
 ---
 
 # Start a lane
@@ -40,4 +40,5 @@ skill), then {{leave}}, and start the new one from the workspace root.
 ## In the lane
 The session works from the lane's root, never from inside a repo. Reach a repo with `<repo>/…` paths,
 `git -C <repo> …`, `lane-run <repo> <cmd…>` for builds and tests, and `lane-gh <repo> <args…>` for GitHub.
-Read `.repolane/knowledge/preferences.md` before writing code.
+Read `.repolane/knowledge/preferences.md` and the lane file before writing code. The memory indexes of the lane's
+repos arrive with the first prompt; open the memory files that match the work.

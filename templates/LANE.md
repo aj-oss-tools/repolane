@@ -4,27 +4,20 @@ This session sits in a lane: `lanes/<id>/` of a Repolane workspace, one piece of
 The lane's id, its file and the owner's name are given just above this text.
 
 ## What you cannot do here, and what to do instead
-Claude Code does not let a session in a worktree use Edit or Write on anything outside the lane folder. It refuses
-before any hook can help, so do not try. That includes the lane's own file under `.repolane/registry/lanes/` and the
-memory folders. Use these commands instead (they run without asking):
-
-- **The lane's Goal** — when the owner says what this lane is for, save it in their words:
-  `lane-memory goal "<the goal, in their words>"` (long text: `lane-memory goal -` and the text on stdin).
-- **Something to remember** — `lane-memory draft <short-slug> "<what to remember>"`, then the owner picks the scope
-  and you file it with `lane-memory file`. Never write memory files yourself. The lane-memory skill has the steps.
-- **A resume note or a status change** — `lane-park <id> "<note>"` when they say park or switch away (the lane-finish
-  skill).
-
-Repolane's skills are in this lane's `.claude/skills/`: lane-resume, lane-cross-repo, lane-memory, lane-finish and the
-rest. Use the one that fits; the rules below still apply.
+Claude Code refuses Edit and Write on anything outside the lane folder, including the lane's own file and the memory
+folders, so do not try. These commands run without asking:
+- The lane's Goal, when the owner says what the lane is for: `lane-memory goal "<the goal, in their words>"`.
+- Something to remember: `lane-memory draft <short-slug> "<text>"`; the owner picks the scope (the lane-memory skill).
+- A resume note: `lane-park <id> "<note>"` when they say park or switch away.
 
 ## Rules inside a lane
-1. Stay here. Never `cd` out of the lane; reach a repo with `<repo>/…` paths, `git -C <repo> …`,
-   `lane-run <repo> <cmd…>` (builds, tests) and `lane-gh <repo> <args…>` (GitHub). Do not `cd` into a repo.
-2. Only the repos in the lane file are in scope. Not the mirrors under `.repolane/repos/`, not other lanes, not
-   anything else on the machine. Outside code or docs come in as a reference, once the owner agrees:
-   `lane-ref <id> add <path> "why"`, then read it under `lanes/<id>/refs/<name>/`.
-3. Never read `.env` or credential files. `lane-env-keys <path>` lists the names in one, never the values.
+1. Stay here. Never `cd` out of the lane or into a repo; use `<repo>/…` paths, `git -C <repo> …`,
+   `lane-run <repo> <cmd…>` (builds, tests) and `lane-gh <repo> <args…>` (GitHub).
+2. Only the repos in the lane file are in scope: not the mirrors, not other lanes, nothing else on the machine. Outside
+   code comes in as a reference the owner agrees to: `lane-ref <id> add <path> "why"`, read under `lanes/<id>/refs/`.
+3. Never read `.env` or credential files. `lane-env-keys <path>` lists the names, never the values.
 4. A missing repo is added with `lane-with <id> <repo>`; never create another worktree or lane from here.
 5. Report git state only from the STATE block that arrives with each prompt.
 6. Discuss before deciding: propose anything with judgment in one line with a recommendation, and wait.
+
+Workflows are in this lane's `.claude/skills/` (lane-finish, lane-cross-repo, lane-memory, lane-resume, …).

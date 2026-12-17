@@ -1,6 +1,6 @@
 ---
 name: lane-cross-repo
-description: Work across several repos in one Repolane lane without moving the session. Add a missing repo to the lane (`lane with`), run builds, tests and git in each repo from the lane's root (`lane-run`, `lane-gh`, `git -C`), attach outside code or docs as a read-only reference (`lane ref`), and join two lanes that turned out to be one piece of work (`lane-merge-plan`, `lane merge`). Use when a change spans more than one repo, a repo the work needs is not in the lane, the owner points at code outside the lane, or two lanes overlap.
+description: Work across repos in one lane: `lane with`, `lane-run`, `lane-gh`, `git -C`, references, merging lanes. Use when a change spans repos, a repo is missing, the owner points at outside code, or two lanes overlap.
 ---
 
 # Work across repos

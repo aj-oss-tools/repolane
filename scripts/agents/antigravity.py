@@ -269,6 +269,11 @@ class AntigravityAdapter(AgentAdapter):
         from agents import antigravity_setup
         antigravity_setup.exclude(ad, antigravity_setup.install_folder_files(product, ad, None, None, ad))
 
+    def exclude_workspace(self, product, ad):
+        from agents import antigravity_setup
+        super().exclude_workspace(product, ad)
+        antigravity_setup.exclude(ad, [f"/{antigravity_setup.HOOK_FILE}", f"/{antigravity_setup.RULES_FILE}"])
+
     def install_lane(self, layout, folder, lane_id, memory):
         from agents import antigravity_setup
         return antigravity_setup.install_folder_files(layout.product, layout.ad, lane_id, layout, folder.rstrip("/"))

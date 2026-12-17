@@ -1,6 +1,6 @@
 ---
 name: lane-memory
-description: Save what is worth remembering in a Repolane workspace, through `lane-memory` only. Covers a lane's goal (`lane-memory goal`), and memories drafted with `lane-memory draft` then filed with `lane-memory file` in the scope the owner picks (lane, repo, cross, pref), plus listing, moving and auditing them. Use when the owner says remember this, note that, from now on, always, never, set the goal, or when something learned should outlast this conversation. Never write memory or preference files directly.
+description: Save memories and a lane's goal through `lane-memory`, never a file write, in the scope the owner picks. Use when the owner says remember this, note that, from now on, always, never, or set the goal.
 ---
 
 # Memory and notes
