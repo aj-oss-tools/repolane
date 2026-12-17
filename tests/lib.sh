@@ -94,7 +94,7 @@ install_product(){
     [ -n "${CI:-}" ] && { bad "a wheel builder is required under CI"; finish; exit 1; }
     # what the package's launcher does: run the product's own `lane` with LANE_PRODUCT naming it
     PROD="$SRC"; BIN="$T/bin"; mkdir -p "$BIN"
-    printf '#!/usr/bin/env bash\nexec env LANE_PRODUCT=%q bash %q "$@"\n' "$PROD" "$PROD/lane" > "$BIN/lane"
+    printf '#!/usr/bin/env bash\nexec env LANE_PRODUCT=%q LANE_BIN=%q bash %q "$@"\n' "$PROD" "$BIN" "$PROD/lane" > "$BIN/lane"
     for n in lane-memory:note lane-brief:brief lane-status:status lane-park:park lane-with:with lane-run:run; do
       printf '#!/usr/bin/env bash\nexec %q %s "$@"\n' "$BIN/lane" "${n#*:}" > "$BIN/${n%%:*}"
     done

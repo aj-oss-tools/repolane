@@ -875,6 +875,16 @@ def undo(path, assume_yes):
         p = f"{ad}/{rel}"
         if os.path.lexists(p) and (rel != ".gitignore" or any(m.name == "ws/.gitignore" for m in members)):
             os.makedirs(os.path.dirname(f"{aside}/{rel}"), exist_ok=True); shutil.move(p, f"{aside}/{rel}")
+    # Repolane's skills, in the root and each lane's folder: a clone has none
+    import agents; from agents import skills as _skills
+    for base in [ad] + [f"{ad}/lanes/{x}" for x in (sorted(os.listdir(f"{ad}/lanes")) if os.path.isdir(f"{ad}/lanes") else [])]:
+        for sd in sorted({agents.get(n).skills_dir for n in agents.REGISTERED} - {""}):
+            folder = f"{base}/{sd}"
+            for n in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                if os.path.isfile(f"{folder}/{n}/SKILL.md") and _skills.is_ours(f"{folder}/{n}/SKILL.md"):
+                    dst = f"{aside}/{os.path.relpath(folder, ad)}/{n}"
+                    os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.move(f"{folder}/{n}", dst)
+            if os.path.isdir(folder) and not os.listdir(folder): os.rmdir(folder)
     # 3. the backup: the data folders only where something is missing, everything else as it was
     data = ("registry", "memory", "knowledge", ".cache", "scripts/local")
     for m in members:

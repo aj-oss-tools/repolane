@@ -1,5 +1,6 @@
-"""Antigravity CLI (agy). Facts from real runs of 1.5.0 and the hook documentation inside the binary; docs/design/agent-adapters.md
-has the evidence. What the code below rests on:
+"""Antigravity: the CLI (agy), the Antigravity app and Antigravity IDE, which read the same .agents/hooks.json. Facts from real runs of
+agy 1.5.0 and the app, and the hook documentation inside the binary; docs/design/agent-adapters.md has the evidence. What the code
+below rests on:
   - a hook's event is not in its body, so the hook command names it (`lane hook --agent antigravity <event>`, guard.py --event);
   - the hook's working directory is the .agents folder; the session's folder is workspacePaths[0];
   - exit 0 with EMPTY output on PreToolUse lets the tool run. `{}` and an unknown decision block it. So a tool call always gets a
@@ -38,16 +39,15 @@ _PRE_APPROVED = ("lane-merge-plan", "lane-status", "lane-brief", "lane-find", "l
 # What a rule in registry/rules.yaml may call a tool, beyond agy's own name and the neutral kind: Claude Code's names keep working.
 _RULE_NAMES = {"Bash": ToolKind.SHELL, "Read": ToolKind.READ, "Edit": ToolKind.WRITE, "Write": ToolKind.WRITE, "MultiEdit": ToolKind.WRITE,
                "NotebookEdit": ToolKind.WRITE, "Grep": ToolKind.SEARCH, "Glob": ToolKind.LIST}
+# Claude Code's commands and tool names in the shell text Repolane still writes with them (the menu and the like), in agy's.
+# Prose is written to name no agent; what reaches the model from the guard asks the adapter for its phrases instead.
 _WORDS = [(re.compile(p), r) for p, r in (
-    (r'EnterWorktree name=\\?"<lane-id>\\?"', "a new session started in the lane (cd lanes/<lane-id> && agy)"),
-    (r'EnterWorktree name=\\?"<id>\\?"', "a new session started in the lane (cd lanes/<id> && agy)"),
-    (r'EnterWorktree name=\\?"([^"\\]+)\\?"', r"a new session started in the lane (cd lanes/\1 && agy)"),
-    (r"NEVER ExitWorktree/EnterWorktree to change repo", "NEVER end the session to change repo"),
+    (r'EnterWorktree name=\\?"([^"\\]+)\\?"', r"a new session started in lanes/\1/"),
     (r"ExitWorktree keep", "end this session"),
-    (r"EnterWorktree", "a new session started inside the lane"),
-    (r"`?claude --resume <session-id>`?", "`agy --conversation <session-id>`"),
-    (r"Claude Code", "Antigravity"), (r"CLAUDE\.md", "AGENTS.md"), (r"\.claude/settings\.json", ".agents/hooks.json"),
-    (r"\bClaude\b", "the agent"), (r"\bcd lanes/(\S+) && claude\b", r"cd lanes/\1 && agy"))]
+    (r"EnterWorktree", "a new session started in the lane's folder"),
+    (r"`?claude --resume <session-id>`?", "`lane sessions <id>`, which says where each conversation is picked up"),
+    (r"CLAUDE\.md", "AGENTS.md"), (r"\.claude/settings\.json", ".agents/hooks.json"),
+    (r"\bcd lanes/(\S+) && claude\b", r"cd lanes/\1 && agy"))]
 _INJECTED = "## lane"   # how session-start's text always begins
 _TOKEN = re.compile(r"""[^\s=,;:"'`()<>\[\]{}|]+""")
 
@@ -120,9 +120,21 @@ class AntigravityAdapter(AgentAdapter):
     rules_file = RULES_FILE
     config_dir = ".agents"
     launch = "agy"
-    label = "agy"
-    resume_hint = "start agy in the lane's folder, then `agy --conversation <id>`"
+    label = "Antigravity"
+    resume_hint = "each one says where to pick it up"
     resume_command = "agy --conversation"
+    skills_dir = ".agents/skills"
+    # A session is never moved: the owner starts one in the lane's folder, with agy, the Antigravity app or the IDE.
+    phrases = {"enter": "ask __OWNER__ to start a new session in its folder, lanes/{lane}/",
+               "leave": "ask __OWNER__ to end this session",
+               "cd_why": "this session's scope is the lane's folder",
+               "into_lane": "a session stays in the lane it was started in; never cd into another one",
+               "no_hop": "NEVER end the session to change repo — every repo is already reachable from here.",
+               "offer_lane": "first offer a lane (__OWNER__ starts a new session in its folder, lanes/<id>/) and say so",
+               "open_lane": "`cd lanes/{lane} && agy` in a terminal, or open lanes/{lane}/ in the Antigravity app or IDE",
+               "resume": ("__OWNER__ follows the line under it: `run:` is a command to copy into a terminal (`agy --conversation <id>`, "
+                          "in the folder it was started in), and `open:` says where to find it (the Antigravity app's conversation "
+                          "list, or the IDE's agent panel)")}
     cred_dirs = (".gemini",)
     protects_config_at_root = True
     pre_approved = _PRE_APPROVED
@@ -185,7 +197,7 @@ class AntigravityAdapter(AgentAdapter):
         # On a conversation's first step this is what session-start injected, not the person: session-start already recorded that turn.
         if isinstance(first, str) and first.startswith(_INJECTED) and event.kind == PROMPT: return
         rec = {"id": event.session_id, "lane": lane or "", "folder": event.cwd or "", "at": time.time(),
-               "said": (first.strip().replace("\n", " ")[:90] if isinstance(first, str) else "")}
+               "said": (first.strip().replace("\n", " ")[:90] if isinstance(first, str) else ""), "source": run_source()}
         try:
             with open(f"{cache}/conversations.jsonl", "a") as fh: fh.write(json.dumps(rec) + "\n")
         except OSError:
@@ -211,8 +223,20 @@ class AntigravityAdapter(AgentAdapter):
                 except ValueError: continue
                 if r.get("lane") != lane: continue
                 s = rows.get(r["id"])
-                rows[r["id"]] = Session(r.get("at", 0), r["id"], s.turns + 1 if s else 1, s.first if s else (r.get("said") or "(no text)"))
+                src = r.get("source") if r.get("source") in SOURCES else ""   # an entry from before sources were recorded has none
+                if s and s.source in ("app", "ide", "cli") and src not in ("app", "ide", "cli"): src = s.source
+                rows[r["id"]] = Session(r.get("at", 0), r["id"], s.turns + 1 if s else 1, s.first if s else (r.get("said") or "(no text)"),
+                                        src, (s.folder if s else "") or r.get("folder") or "")
         return sorted(rows.values(), reverse=True)
+
+    def resume_how(self, s):
+        if s.source == "cli":
+            where = s.folder or ""
+            import shlex   # a line to paste into a shell: the folder and the id are quoted when they need it
+            return "run", (f"cd {_shell_path(where)} && " if where else "") + f"agy --conversation {shlex.quote(s.id)}"
+        if s.source == "app": return "open", "the Antigravity app's conversation list"
+        if s.source == "ide": return "open", "Antigravity IDE's agent panel"
+        return "open", f"the Antigravity app or IDE it was started in (from agy: `agy --conversation {s.id}` in the lane's folder)"
 
     def session_count(self, folder):
         return len(self.sessions([folder]))
@@ -245,6 +269,11 @@ class AntigravityAdapter(AgentAdapter):
         from agents import antigravity_setup
         antigravity_setup.exclude(ad, antigravity_setup.install_folder_files(product, ad, None, None, ad))
 
+    def exclude_workspace(self, product, ad):
+        from agents import antigravity_setup
+        super().exclude_workspace(product, ad)
+        antigravity_setup.exclude(ad, [f"/{antigravity_setup.HOOK_FILE}", f"/{antigravity_setup.RULES_FILE}"])
+
     def install_lane(self, layout, folder, lane_id, memory):
         from agents import antigravity_setup
         return antigravity_setup.install_folder_files(layout.product, layout.ad, lane_id, layout, folder.rstrip("/"))
@@ -262,6 +291,49 @@ class AntigravityAdapter(AgentAdapter):
     def check_folder(self, folder):
         from agents import antigravity_setup
         return antigravity_setup.check_folder(folder)
+
+
+# ---- which program ran a session. agy, the Antigravity app and Antigravity IDE all run the same hooks; how a conversation is
+# picked back up differs, so the hook looks at the processes above it. Seen in real runs: the app's hooks run under
+# /Applications/Antigravity.app/Contents/Resources/bin/language_server, the IDE's under its extension's
+# .../extensions/antigravity/bin/language_server_<platform>, and the CLI is the one `agy` binary.
+SOURCES = ("app", "ide", "cli", "unknown")
+_CLI = re.compile(r"(?:^|[\s/])agy(?:\s|$)")
+
+
+def classify(args):
+    """One process's command line -> "ide", "app", "cli", or None when it says nothing."""
+    if "Antigravity IDE.app/" in args or "/extensions/antigravity/bin/language_server" in args: return "ide"
+    if "Antigravity.app/" in args: return "app"
+    if _CLI.search(args): return "cli"
+    return None
+
+
+def run_source(pid=None, depth=12):
+    """"app", "ide", "cli" or "unknown": the first of the hook's ancestors (up to `depth` of them) that names one. Anything ps
+    cannot answer is "unknown": this only picks the words for resuming a conversation, never what the guard allows."""
+    import subprocess
+    pid = pid or os.getppid()
+    for _ in range(depth):
+        if pid <= 1: break
+        try:
+            out = subprocess.run(["ps", "-o", "ppid=", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip()
+            ppid, _, args = out.partition(" ")
+            ppid = int(ppid)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            break
+        kind = classify(args.strip())
+        if kind: return kind
+        pid = ppid
+    return "unknown"
+
+
+def _shell_path(p):
+    """A folder for a line to copy into a shell: under the home directory as ~/…, quoted only when it has to be."""
+    import shlex
+    home = os.path.expanduser("~")
+    if p.startswith(home + "/") and re.fullmatch(r"[\w./@%+:,-]+", p[len(home) + 1:]): return "~/" + p[len(home) + 1:]
+    return shlex.quote(p)
 
 
 def _is_ours(path):

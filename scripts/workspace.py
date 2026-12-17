@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """`lane init` and the workspace half of `lane doctor`, for an installed product (a workspace with a .repolane/ folder).
 
-  lane init [<folder>] [--owner <name>] [--yes] [--git]
+  lane init [<folder>] [--owner <name>] [--yes] [--git] [--agent antigravity]
       Make <folder> (default: the current one) a Repolane workspace, or check that it already is one. Safe to run again:
       over a workspace in use it changes nothing and says so.
         --owner <name>  who the hooks address (asked for otherwise; with --yes, git's user.name)
         --yes           ask nothing: take the defaults, and add the import line to an existing CLAUDE.md
         --claude-home <dir>  Claude Code's folder (default ~/.claude, or CLAUDE_HOME), where the memory links go
         --git           make the folder a git repo, with a .gitignore for what is machine-local (lanes/, mirrors, cache)
+        --agent antigravity  wire Antigravity too (agy, the app and the IDE); Claude Code's files stay either way
 
 The pieces (roots.py holds the layout itself: make_workspace, the hooks, the rule files):
   python3 -B workspace.py init [args]            what `lane init` runs in package mode (the dispatcher routes it here)
@@ -46,6 +47,12 @@ G, Y, R, D, B, N = (("\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[1m", "
 def agent_of(ad):
     """The agent this workspace speaks to. Claude Code's files stay either way."""
     return agents.get(agents.configured(f"{ad}/.repolane/config.yml") or agents.DEFAULT)
+
+
+def agents_of(ad):
+    """Every agent whose files the workspace holds: Claude Code's, and the one it opted in to."""
+    a = agent_of(ad)
+    return [agents.get()] + ([a] if a.name != agents.DEFAULT else [])
 
 
 def say(tag, color, text):
@@ -536,7 +543,26 @@ def doctor(ad, fix=False, assume_yes=False, quiet=False):
     elif st == "none":
         lines.append(("note", Y, f"no status line set (optional): lane doctor --fix adds {roots.STATUSLINE_CMD}", ""))
 
-    # 10. an agent whose hooks silently do not load unless they are in the very folder a session starts in
+    # 10. Repolane's skills, each agent's copy, in the root and every lane's root (a skill of the user's by the same name is kept)
+    folders = [ad] + sorted(f"{ad}/lanes/{l}" for l in sorted({lane for lane, _ in lane_settings(ad)}) if os.path.isdir(f"{ad}/lanes/{l}"))
+    n_ok, stale = 0, []
+    for a in agents_of(ad):
+        for f in folders:
+            sts = a.skills_state(PRODUCT, f)
+            if fix and any(s in ("missing", "old", "retired") for _, s in sts):
+                a.install_skills(PRODUCT, f); sts = a.skills_state(PRODUCT, f)
+            where = os.path.relpath(f, ad)
+            for n, s in sts:
+                if s == "ours": n_ok += 1
+                elif s == "mine": lines.append(("note", Y, f"{'' if where == '.' else where + '/'}{a.skills_dir}/{n} is your own skill, so Repolane's of that name is not installed", ""))
+                else: stale.append((where, a, n, s))
+    if not stale:
+        report(True, f"Repolane's skills are in place ({n_ok} cop{'y' if n_ok == 1 else 'ies'} in {len(folders)} folder(s), version {ver}'s)")
+    for where, a, n, s in stale:
+        what = {"missing": "is missing", "old": "is an earlier version's", "retired": "is no longer shipped"}[s]
+        report(False, f"{'' if where == '.' else where + '/'}{a.skills_dir}/{n} {what}", "run: lane doctor --fix")
+
+    # 11. an agent whose hooks silently do not load unless they are in the very folder a session starts in
     if ag.name != agents.DEFAULT:
         folders = [ad] + sorted({os.path.dirname(os.path.dirname(p)) for _, p in lane_settings(ad)})
         bad = [(f, w) for f in folders for w in ag.check_folder(f)]
@@ -578,6 +604,7 @@ def make_git(ad):
         if r.returncode != 0:
             raise RuntimeError("git init failed: " + (r.stderr.strip() or "?"))
         made.append("a git repo (nothing committed)")
+        for a in agents_of(ad): a.exclude_workspace(PRODUCT, ad)   # written before there was a repo to exclude them from
     gi = f"{ad}/.gitignore"
     try:
         with open(gi) as fh: text = fh.read()
@@ -659,6 +686,9 @@ def init(argv):
     for m in made: say("made", G, m)
     for rel, st in roots.claude_files_state(PRODUCT, ad):
         if st == "mine": say("kept", Y, f".claude/{rel} is yours: kept, Repolane's file of that name is not installed")
+    for a in agents_of(ad):
+        for n, st in a.skills_state(PRODUCT, ad):
+            if st == "mine": say("kept", Y, f"{a.skills_dir}/{n} is yours: kept, Repolane's skill of that name is not installed")
     imported = offer_import(ad, assume_yes) if ag.has(Capability.RULES_IMPORT) else True
     no = declined(ad)
     # nothing under ~/.claude is touched for an agent that keeps no memory there
@@ -690,7 +720,7 @@ def init(argv):
     if not live:
         print("Next: bring a repo in, then start a piece of work:\n\n"
               f"  lane add https://github.com/<org>/<repo>.git\n  lane start <id> <repo>\n  {ag.launch}\n")
-        print(ag.say("note: Claude can make mistakes. The hooks are a guardrail, not a sandbox: review what Claude changes."))
+        print(f"note: {ag.label} can make mistakes. The hooks are a guardrail, not a sandbox: review what {ag.label} changes.")
     if not imported:
         print("Repolane's rules will not load here until CLAUDE.md imports them: lane doctor --fix")
     if unlinked:

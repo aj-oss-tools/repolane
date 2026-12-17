@@ -621,6 +621,7 @@ button.ghost-b:hover:not(:disabled){color:var(--ink)}
 .sessc{border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--s3h) var(--s4);margin-bottom:var(--s3)}
 .sessc .top{display:flex;align-items:baseline;gap:var(--s3h);font:400 var(--fs-sm)/1 var(--mono);color:var(--faint)}
 .sessc .top .tn{margin-left:auto}
+.sessc .where{font-size:var(--fs-sm);color:var(--faint)}
 .sessc .tx{font-size:var(--fs-md);color:var(--ink);margin:var(--s2) 0 var(--s0);line-height:1.4}
 #sheetfoot{display:flex;align-items:center;gap:var(--s3);padding:var(--s4) var(--s6);border-top:1px solid var(--line);background:var(--surface-low)}
 #sheetfoot .sp{flex:1}

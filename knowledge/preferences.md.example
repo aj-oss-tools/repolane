@@ -1,6 +1,6 @@
 # Preferences
 
-How you want to be worked with. Claude reads this at the start of any session that writes code.
+How you want to be worked with. Every session that writes code reads this first.
 Delete what does not apply and add what does.
 
 ## Communication

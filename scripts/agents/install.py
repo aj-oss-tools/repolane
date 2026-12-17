@@ -2,7 +2,8 @@
 """Writes a lane's agent files, for lib.sh. Not part of `lane agent`: a session can run that, and these change what it is
 allowed to do. Every action starts with the Layout's fields (see lane_install in lib.sh).
 
-  lane <layout…> <folder> <lane-id> <memory-dir>    a session folder of a lane; prints the paths to keep out of git
+  lane <layout…> <folder> <lane-id> <memory-dir>    a session folder of a lane; prints the paths to keep out of git. In a
+                                                    workspace, the lane's root also gets Repolane's skills (agents/skills.py)
   rules <layout…> <lane-dir> <spec>                 the rules file at a lane's root
   folders <layout…>                                 what each session folder may reach
   check-repo <layout…> <mirror> <ref>               refuse a ref the agent's files cannot be installed over
@@ -35,6 +36,10 @@ def main(argv):
         for a in every:
             if cmd == "lane" and len(rest) == 3:
                 for p in a.install_lane(layout, *rest): print(p)
+                # Skills go where a session starts: the lane's root (its own git repo, everything in it ignored), never a
+                # worktree, which is the repo's own and may have skills of its own.
+                if layout.mode == "workspace" and os.path.realpath(rest[0]) == os.path.realpath(f"{layout.ad}/lanes/{rest[1]}"):
+                    a.install_skills(layout.product, rest[0].rstrip("/"))
             elif cmd == "rules" and len(rest) == 2: a.install_lane_rules(layout, *rest)
             elif cmd == "folders" and not rest: a.grant_lane_folders(layout)
             elif cmd == "check-repo" and len(rest) == 2:

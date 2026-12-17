@@ -1,7 +1,9 @@
 # Extending Repolane
 
 Two ways to add to a workspace without forking it: your own `lane` subcommands, and (see
-below) a shared, git-backed source of `.repolane/registry/rules.yaml`-style rules for a team.
+below) a shared, git-backed source of `.repolane/registry/rules.yaml`-style rules for a team. A skill of your own, in
+`.claude/skills/` or `.agents/skills/` under a name Repolane does not use, sits beside Repolane's
+[skills](skills.md) and is never touched.
 Supporting another coding agent is a change to the product, described [at the end](#adding-another-agent).
 
 ## Your own `lane <name>` commands
@@ -147,7 +149,9 @@ agent is a new module and one line, with no plugin loading.
    `format_decision` turns a neutral `Decision` into what the agent expects. A wrong answer here is a security bug, so
    find out by running the real agent what it does with an empty reply, a non-zero exit and bad JSON.
 3. **Implement the rest:** its sessions, and the `install_*` methods that write its files. Put the writing in a
-   `<agent>_setup.py`, the way `claude_setup.py` and `antigravity_setup.py` do.
+   `<agent>_setup.py`, the way `claude_setup.py` and `antigravity_setup.py` do. Set `skills_dir` to where it reads a
+   folder's skills, and fill in every phrase in `phrases`: the [skills](skills.md) are written with them, and
+   `install_skills` puts its copy in the workspace root and each lane's root.
 4. **Declare only what it can do.** A feature it lacks is a missing `Capability`, and shared code gates on that.
 5. **Register it** in `REGISTERED` in `scripts/agents/__init__.py`. `lane init --agent <name>` then accepts it.
 6. **Test it.** Add it to `tests/t_guard_agents.sh`, which runs the guard's cases through every adapter and fails on any

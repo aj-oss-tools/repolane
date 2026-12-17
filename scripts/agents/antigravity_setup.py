@@ -3,20 +3,55 @@ Hooks silently do not load otherwise: agy does not walk up across a worktree bou
 A file that is not Repolane's is never overwritten."""
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 
 from agents.antigravity import HOOK_FILE, HOOK_NAME, MARKER, RULES_FILE, _is_ours
 from agents.base import AgentRefusal
 
-CMD = "lane hook --agent antigravity "
+HOOK_ARGS = " hook --agent antigravity "
 
 
-def hooks():
-    def h(event, timeout=30): return {"type": "command", "command": CMD + event, "timeout": timeout}
+def launcher(product):
+    """The `lane` that is doing the installing, by absolute path, for the hook commands. A hook that runs a bare `lane` depends on
+    the PATH of whatever started the session, and a desktop app's PATH is not the shell's: if `lane` is missing there, every
+    hook fails and the session runs unguarded; if another one comes first, that one judges. The package's launcher says
+    which folder it is in (LANE_BIN); a clone's own dispatcher is the product's `lane`."""
+    b = os.environ.get("LANE_BIN") or ""
+    if b and os.path.isfile(os.path.join(b, "lane")) and os.access(os.path.join(b, "lane"), os.X_OK):
+        return os.path.join(os.path.abspath(b), "lane")
+    return os.path.join(os.path.abspath(product), "lane")
+
+
+def hooks(lane="lane"):
+    def h(event, timeout=30): return {"type": "command", "command": (lane if lane == "lane" else shlex.quote(lane)) + HOOK_ARGS + event, "timeout": timeout}
     def grouped(event): return [{"matcher": "*", "hooks": [h(event)]}]
     return {HOOK_NAME: {"SessionStart": [h("session-start", 60)], "PreToolUse": grouped("pre-tool-use"), "PostToolUse": grouped("post-tool-use"),
                         "PreInvocation": [h("user-prompt-submit")], "Stop": [h("turn-end")]}}
+
+
+_HOOK_CMD = re.compile(r"(lane|/[^'\s]*/lane|'/[^']*/lane')" + re.escape(HOOK_ARGS) + r"([a-z-]+)")
+
+
+def _launchers(have):
+    """The `lane` each hook command in a hooks.json runs, as {launcher}, or None when a command is not one of Repolane's. Both forms
+    count: a bare `lane` (what was written before) and an absolute path to one."""
+    found = set()
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k == "command" and isinstance(x, str):
+                    m = _HOOK_CMD.fullmatch(x)
+                    if not m: raise ValueError(x)
+                    found.add(m.group(1).strip("'"))
+                else: walk(x)
+        elif isinstance(v, list):
+            for x in v: walk(x)
+    try: walk(have)
+    except ValueError: return None
+    return found
 
 
 def _write(path, text):
@@ -63,7 +98,7 @@ def install_folder_files(product, ad, lane_id, layout, folder):
     hp, rp = f"{folder}/{HOOK_FILE}", f"{folder}/{RULES_FILE}"
     if _tracked(folder, HOOK_FILE) or (os.path.exists(hp) and not _ours_hooks(hp)):
         raise AgentRefusal(REFUSE_HOOKS.format(where=folder))
-    _write(hp, json.dumps(hooks(), indent=2) + "\n")
+    _write(hp, json.dumps(hooks(launcher(product)), indent=2) + "\n")
     # A repo's own AGENTS.md stays as it is. Its session still gets Repolane's rules, each turn, from the hook.
     if not _tracked(folder, RULES_FILE) and _is_ours(rp):
         _write(rp, rules_text(product, lane_id, layout))
@@ -101,6 +136,12 @@ def check_folder(folder):
             with open(hp) as fh: have = json.load(fh)
         except (OSError, ValueError):
             have = None
-        if have != hooks(): out.append(f"{HOOK_FILE} is not the one Repolane wrote: a session started here may run unguarded")
+        runs = _launchers(have)
+        if len(runs or ()) != 1 or have != hooks(next(iter(runs))):
+            out.append(f"{HOOK_FILE} is not the one Repolane wrote: a session started here may run unguarded")
+        else:
+            lane = next(iter(runs))
+            if lane != "lane" and not (os.path.isfile(lane) and os.access(lane, os.X_OK)):
+                out.append(f"{HOOK_FILE} runs {lane}, which is not there any more: a session started here runs UNGUARDED")
     if not os.path.exists(rp): out.append(f"{RULES_FILE} is missing: a session started here does not get Repolane's rules up front")
     return out

@@ -1665,16 +1665,23 @@ bash_in deny "$LR/envlink" "truncate -s 0 .env"
 bash_in deny "$LR/envlink" "tee .env < /dev/null"
 bash_in pass "$LR/envlink" "cp .env.example .env.mine"
 # 29: write wording for secret names
-reason_case deny "not a read" "29 redirect create says write" "$W" "echo X=1 > api/.env.local"
+reason_case deny "Writing api/.env.local is blocked" "29 redirect create says write" "$W" "echo X=1 > api/.env.local"
 reason_case deny ".env.example" "29 and points at the template" "$W" "echo X=1 > api/.env.local"
-reason_case deny "not a read" "29 tee create says write" "$W" "echo X=1 | tee .env.production"
-reason_case deny "not a read" "29 cp onto a secret name says write" "$W" "cp notes.txt creds.pem"
-reason_case deny "not a read" "29 sed -i says write" "$W" "sed -i s/a/b/ .env.local"
-reason_case deny "the read itself is the problem" "29 twin: cat is still a read" "$W" "cat .env.local"
-reason_case deny "the read itself is the problem" "29 twin: cp FROM a secret is still a read" "$W" "cp .env.local /tmp/x"
-noreason_case deny "never reads" "29 Write tool says write" Write "$W" "{\"file_path\":\"$W/.env.local\"}"
-noreason_case deny "never reads" "29 Edit tool says write" Edit "$W" "{\"file_path\":\"$W/.env\"}"
-noreason_case deny "never reads" "29 redirect says write" Bash "$W" "{\"command\":\"echo X=1 > .env.local\"}"
+reason_case deny "Writing .env.production" "29 tee create says write" "$W" "echo X=1 | tee .env.production"
+reason_case deny "Writing creds.pem" "29 cp onto a secret name says write" "$W" "cp notes.txt creds.pem"
+reason_case deny "Writing .env.local" "29 sed -i says write" "$W" "sed -i s/a/b/ .env.local"
+reason_case deny "never enter the conversation" "29 twin: cat is still a read" "$W" "cat .env.local"
+reason_case deny "never enter the conversation" "29 twin: cp FROM a secret is still a read" "$W" "cp .env.local /tmp/x"
+noreason_case deny "never enter the conversation" "29 Write tool says write" Write "$W" "{\"file_path\":\"$W/.env.local\"}"
+noreason_case deny "never enter the conversation" "29 Edit tool says write" Edit "$W" "{\"file_path\":\"$W/.env\"}"
+noreason_case deny "never enter the conversation" "29 redirect says write" Bash "$W" "{\"command\":\"echo X=1 > .env.local\"}"
+# 29b: a refusal reads on its own, in any agent's frame: it names the file, says why, says what to do, and names no agent
+reason_case deny "Reading .env.local is blocked because secret values never enter the conversation" "29b the read names its file and why" "$W" "cat .env.local > leak.txt"
+reason_case deny "Use \`lane-env-keys .env.local\` for the variable names" "29b and points lane-env-keys at that file" "$W" "cat .env.local"
+noreason_case deny "(command references" "29b no tail in parentheses" Bash "$W" "{\"command\":\"cat .env.local\"}"
+noreason_case deny "Claude" "29b a secret refusal names no agent" Bash "$W" "{\"command\":\"cat .env.local\"}"
+noreason_case deny "Claude" "29b nor does a write refusal" Write "$W" "{\"file_path\":\"$W/.env.local\"}"
+noreason_case deny "Claude" "29b nor a cd out of the lane's" Bash "$W" "{\"command\":\"cd /tmp\"}"
 tool_case deny "$W" Read "{\"file_path\":\"$W/.env.local\"}"
 tool_case deny "$W" Write "{\"file_path\":\"$W/.env.local\"}"
 # 30: a whole-folder denial carries the per-tool exclude hint
@@ -1744,6 +1751,38 @@ endev sess-eeee; endcheck "33 and the same changed set again is not" 2
 echo "- 2026-01-01 09:00 parked: note" >> "$AD/registry/lanes/endlog.md"
 endev sess-ffff; endcheck "33 twin: after another entry the state line is logged again" 3
 
+section "skills: Repolane's are readable by every session and writable by none; anyone else's are left alone"
+# Repolane installs its skills in the root and in each lane's root (agents/skills.py); its SKILL.md carries the mark in its
+# frontmatter. A skill of the same name without it is the user's (or a repo's), and a worktree's skills are the repo's own.
+mkdir -p "$AD/templates" && cp -R "$SRC/templates/skills" "$AD/templates/skills" || die "cannot copy templates/skills"
+sk(){ mkdir -p "$(dirname "$1")" && printf -- '---\nname: %s\ndescription: d\n%s---\nbody\n' "$(basename "$(dirname "$1")")" "$2" > "$1"; }
+MARKED='metadata:
+  written-by: repolane
+'
+LS=$AD/lanes/docs/.claude/skills; RS=$AD/.claude/skills
+sk "$LS/lane-start/SKILL.md" "$MARKED"; sk "$RS/lane-start/SKILL.md" "$MARKED"
+sk "$RS/my-own/SKILL.md" ""; sk "$RS/lane-finish/SKILL.md" ""; sk "$W/.claude/skills/lane-start/SKILL.md" ""
+root_case(){ expect "$1" "from the root: $2 $3" "{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"$2\",\"cwd\":\"$AD\",\"tool_input\":{\"$4\":$(j "$3")}}"; }
+file_case allow Read "$LS/lane-start/SKILL.md"
+file_case deny  Write "$LS/lane-start/SKILL.md"
+file_case deny  Edit "$LS/lane-start/SKILL.md"
+file_case deny  Write "$LS/lane-start/notes.md"
+file_case deny  Write "$LS/lane-memory/SKILL.md"
+file_case allow Edit "$W/.claude/skills/lane-start/SKILL.md"
+bash_case deny "echo x > $LS/lane-start/SKILL.md"
+bash_case deny "rm -rf $LS/lane-start"
+bash_case deny "rm -rf $LS"
+bash_case deny "cp /tmp/x $LS/lane-start/SKILL.md"
+bash_case pass "cat $LS/lane-start/SKILL.md"
+root_case pass Read "$RS/lane-start/SKILL.md" file_path
+root_case deny Write "$RS/lane-start/SKILL.md" file_path
+root_case deny Edit "$RS/lane-start/SKILL.md" file_path
+root_case deny Write "$RS/lane-resume/SKILL.md" file_path
+root_case deny Bash "rm -rf .claude/skills/lane-start" command
+root_case deny Bash "sed -i '' s/a/b/ .claude/skills/lane-start/SKILL.md" command
+root_case pass Write "$RS/my-own/SKILL.md" file_path
+root_case pass Edit "$RS/lane-finish/SKILL.md" file_path
+root_case pass Bash "cat .claude/skills/lane-start/SKILL.md" command
 section "performance: a 96 KB command is handled in well under a second"
 perf=$(HOME="$FAKEHOME" python3 - "$AD/scripts/hooks/guard.py" "$W" <<'PYEOF'
 import json, subprocess, sys, time

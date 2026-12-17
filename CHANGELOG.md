@@ -10,6 +10,29 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 Nothing yet.
 
+## [0.13.0] — 2026-12-17
+
+### Added
+
+- **Skills, for any agent.** Repolane's workflows ship as six skills in the open Agent Skills format: `lane-start`, `lane-resume`, `lane-finish`, `lane-memory`, `lane-cross-repo` and `repolane-setup`. They are written once, in `templates/skills/`, and each agent gets its own copy with the words only it has filled in: Claude Code's in `.claude/skills/`, Antigravity's in `.agents/skills/`, in the workspace root and every lane's folder, never in a worktree. `lane init` writes them, `lane upgrade` and `lane resume` rewrite them, `lane doctor` checks them, and they are kept out of git. A skill of the same name that is not Repolane's is never overwritten. Every session may read them and none may change them: the guard refuses it. `repolane-setup` stands on its own and is in the repo's `skills/` folder, to add to any agent before Repolane is installed. See [`docs/skills.md`](docs/skills.md).
+
+### Changed
+
+- **The rules every session loads are shorter.** `REPOLANE.md` is about 40% shorter and Antigravity's `AGENTS.md` about 30%; a lane's rules are shorter too. They keep every safety and scope rule, how a session gets into and out of a lane, and what to do when Repolane blocks a call. Command syntax and step-by-step workflows live in the skills, whose descriptions are kept short because every session reads them.
+- `/lane-start` and `/lane-resume` run the skills of the same name. The other slash commands are unchanged.
+- `lane init --help` lists `--agent antigravity`.
+- **The guard's refusals name no agent.** Each one reads on its own, in Claude Code and after Antigravity's "tool call denied by pre-tool hook:": what was blocked and why, then what to do instead. A refused read of `.env` now says `Reading .env is blocked because secret values never enter the conversation, even with permission.` and points `lane-env-keys` at that file, with no tail in parentheses. What only one agent has (how a session gets into a lane, or leaves one) comes from the adapter's phrases instead of rewriting Claude Code's text. The guard's decisions are unchanged.
+- **Antigravity's rules and context are written for Antigravity.** `AGENTS.md`, a lane's `AGENTS.md`, the text at the workspace root and the rules restated before each step name no Claude Code tool, say how the owner opens a lane in a new session (`agy`, the app or the IDE), and tell the session what to do when Repolane blocks a call: say what was blocked and why, offer the allowed route, and not try another way to the same end.
+- **The Antigravity app and Antigravity IDE are guarded through the same hooks as `agy`.** The hook records which of the three ran a conversation, and `lane sessions` and the board say where each one is picked up: `agy --conversation <id>` in its folder, the app's conversation list, or the IDE's agent panel. Conversations recorded before get a hint that covers all three.
+- The menu and the Antigravity board name no agent where they do not have to: the board calls it Antigravity, not `agy`.
+
+### Fixed
+
+- **An Antigravity session started from a desktop app could run unguarded.** `.agents/hooks.json` ran a bare `lane`, which a desktop app's `PATH` may not have, and otherwise ran whichever `lane` came first. Each hook now runs the `lane` that wrote it by absolute path. `lane upgrade` and `lane resume` rewrite existing files, and `lane doctor` accepts both forms and fails when the `lane` a hook names is gone.
+- The rules restated to a Claude Code session in a lane no longer say that a cd is the way to change repo, a line above the one that says never to cd into a repo.
+- Antigravity's `AGENTS.md` told a session at the workspace root to save a new lane's goal with `lane-memory goal "<text>"`, which refuses there because it cannot tell which lane is meant. It now says `lane-memory goal <id> "<text>"`.
+- `lane init --git --agent antigravity` left the root's `.agents/hooks.json` and `AGENTS.md` showing in `git status`: they were written before the repo existed. Every file Repolane writes for an agent at the root, and its skills, are now excluded after `git init` too.
+
 ## [0.12.1] — 2026-11-15
 
 ### Changed
@@ -861,7 +884,8 @@ paths that get walked every day.
   the board fetches its typefaces from Google Fonts, so "no network calls beyond its own server" was
   false; [`docs/board.md`](docs/board.md) now says so, and how to remove them.
 
-[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/aj-oss-tools/repolane/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/aj-oss-tools/repolane/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/aj-oss-tools/repolane/compare/v0.11.0...v0.11.1
