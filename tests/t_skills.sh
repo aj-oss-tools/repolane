@@ -149,7 +149,7 @@ assert_eq "agy in a lane cannot write its lane's" deny "$(D "$LR" write_file "$L
 assert_eq "nor edit Claude Code's copy there" deny "$(D "$LR" edit_file "$LR/.claude/skills/lane-start/SKILL.md")"
 assert_eq "agy at the root cannot write the root's" deny "$(D "$W2" write_file "$W2/.agents/skills/lane-finish/SKILL.md")"
 assert_eq "nor Claude Code's" deny "$(D "$W2" write_file "$W2/.claude/skills/lane-finish/SKILL.md")"
-assert_eq "agy at the root CAN write a user-owned skill under .agents/skills/" ask "$(D "$W2" write_file "$W2/.agents/skills/career-inbox-sync/SKILL.md")"
+assert_eq "agy at the root CAN write a user-owned skill under .agents/skills/" allow "$(D "$W2" write_file "$W2/.agents/skills/career-inbox-sync/SKILL.md")"
 assert_eq "agy in a lane still cannot write root .agents/skills/ (plane gate)" deny "$(D "$LR" write_file "$W2/.agents/skills/career-inbox-sync/SKILL.md")"
 why=$(H "$W2" pre-tool-use "$(pre "$W2" write_file "$W2/.claude/skills/lane-finish/SKILL.md")" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("reason",""))')
 assert_contains "the refusal says why" "$why" "it is one of Repolane's"
