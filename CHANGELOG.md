@@ -8,7 +8,9 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **Antigravity pass-through tool calls no longer force approval prompts.** `PreToolUse` now returns `{"decision": "allow"}` (deferring to Antigravity's own permission policy) instead of `{"decision": "ask"}` when Repolane has no objection, stopping unnecessary confirmation dialogs on built-in tools like `update_focus`, `update_steps`, `search_web`, `invoke_subagent`, and sandboxed commands while keeping `ask` for non-secret outside-workspace reads and `deny` for all hard boundaries.
 
 ## [0.14.0] — 2026-12-18
 
