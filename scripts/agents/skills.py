@@ -121,6 +121,53 @@ def install(adapter, product, folder):
     return written, kept
 
 
+def shared_dir_collisions(agents_list, folder):
+    """Detect when two active agents' skills_dir paths in `folder` resolve to the same real path (including dangling
+    symlinks like .claude/skills -> ../.agents/skills before .agents/skills exists). Returns
+    [(link_agent, target_agent, link_path, target_path)]."""
+    seen = {}
+    out = []
+    for a in agents_list:
+        if not a.skills_dir: continue
+        p = f"{folder}/{a.skills_dir}"
+        exists = os.path.exists(p) or os.path.islink(p)
+        rp = os.path.realpath(p)
+        if rp in seen:
+            other_a, other_p, other_exists = seen[rp]
+            if not (exists or other_exists): continue
+            if os.path.islink(p) and not os.path.islink(other_p):
+                out.append((a, other_a, p, other_p))
+            elif os.path.islink(other_p) and not os.path.islink(p):
+                out.append((other_a, a, other_p, p))
+            else:
+                out.append((a, other_a, p, other_p))
+        else:
+            seen[rp] = (a, p, exists)
+    return out
+
+
+def split_shared_dir(product, link_path, target_path):
+    """Replace a directory symlink `link_path -> target_path` with a real directory containing per-skill relative symlinks
+    for every non-Repolane entry in `target_path` (handles dangling symlinks too). Returns custom skill names symlinked."""
+    if not os.path.islink(link_path): return []
+    real_target = os.path.realpath(target_path)
+    if os.path.realpath(link_path) != real_target: return []
+    custom = []
+    if os.path.isdir(real_target):
+        for entry in sorted(os.listdir(real_target)):
+            ep = os.path.join(real_target, entry)
+            sk = os.path.join(ep, "SKILL.md")
+            if os.path.isfile(sk) and is_ours(sk):
+                continue
+            custom.append(entry)
+    os.unlink(link_path)
+    os.makedirs(link_path, exist_ok=True)
+    for entry in custom:
+        src = os.path.relpath(os.path.join(target_path, entry), link_path)
+        os.symlink(src, os.path.join(link_path, entry))
+    return custom
+
+
 def exclude(folder, adapter, product):
     """In a folder that is a git repo of its own (a workspace made with --git): keep Repolane's skill folders out of git status,
     through info/exclude, one line per skill, so the user's own skills there can still be committed."""

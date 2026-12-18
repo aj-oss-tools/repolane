@@ -12,6 +12,7 @@ below rests on:
 import json
 import os
 import re
+import sys
 
 from agents.base import (AgentAdapter, Capability, Decision, Event, Reply, Session, ToolCall, ToolKind,
                          POST_TOOL, PRE_TOOL, PROMPT, SESSION_START)
@@ -30,10 +31,28 @@ TOOLS = {"read_file": (ToolKind.READ, _READ), "view_file": (ToolKind.READ, _READ
          "delete_directory": (ToolKind.WRITE, _WRITE)}
 _ROOT_KEYS = {"grep_search": ("SearchPath", "Path", "DirectoryPath"), "find": ("SearchDirectory", "Path", "DirectoryPath"),
               "list_directory": ("DirectoryPath", "Path", "SearchPath")}
-# Tools whose arguments are prose or ids, named only so a sentence that mentions `.env` is not read as a path. Still `ask`.
-# invoke_subagent runs in the folder `Workspace` names, so that one argument is judged.
-_TEXT_TOOLS = {"ask_question": (), "send_message": (), "search_web": (), "define_subagent": (), "manage_subagents": (), "schedule": (),
-               "list_resources": (), "invoke_subagent": ("Workspace",), "task_boundary": (), "notify_user": ()}
+_SUBAGENT_MODES = frozenset({"", "inherit", "branch", "share"})
+_SAFE_ID = re.compile(r"^[A-Za-z0-9._-]+$")
+# Explicit path-typed argument keys for unknown tools: free-text fields (Prompt, Message, Description, Content, Query, ...)
+# are never scanned as filesystem writes, so new orchestration/UI/MCP tools work without maintaining a tool allowlist.
+_PATH_KEY = re.compile(
+    r"^(?:paths?|files?|file_?paths?|target_?files?|absolute_?paths?|source|src|dest|destination|"
+    r"cwd|workdir|dir|dirs|director(?:y|ies)|directory_?paths?|search_?paths?|search_?director(?:y|ies)|"
+    r"script_?paths?|workspace|root|folders?|filename|uri)$|"
+    r"(?:_paths?|_files?|_dirs?|_folders?|Paths?|Files?|Dirs?|Folders?|Director(?:y|ies))$",
+    re.I,
+)
+# Files/folders under ~/.gemini/ that hold config, hooks, or credentials — never readable or writable by a session.
+_RUNTIME_DENY_CONFIG = re.compile(r"(?:^|/)(?:.*(?:config|settings|hooks).*\.(?:json|ya?ml|toml|ini|pb|sh)|hooks(?:/|$))", re.I)
+_RUNTIME_DENY_SECRET = re.compile(
+    r"(?:^|/)(?:.*(?:oauth|cred|token|auth|secret|password|cookie).*|.*\.env(?:\.[^/]*)?|.*\.(?:pem|key|p12|pfx|p8|jks|keystore|kdbx)|id_(?:rsa|ed25519|ecdsa|dsa))$",
+    re.I,
+)
+_STANDALONE_SECRET = re.compile(
+    r"\.(?:pem|key|p12|pfx|p8|jks|keystore|kdbx)$|^id_(?:rsa|ed25519|ecdsa|dsa)$|"
+    r"^(?:credentials?[^/]*\.json|service[_-]?account[^/]*\.json|secrets?\.(?:json|ya?ml|toml))$",
+    re.I,
+)
 _PRE_APPROVED = ("lane-merge-plan", "lane-status", "lane-brief", "lane-find", "lane-menu", "lane-sessions", "lane-env-check", "lane-env-keys",
                  "lane-memory list", "lane-memory show", "lane-memory audit", "lane-memory goal", "lane-memory draft")
 # What a rule in registry/rules.yaml may call a tool, beyond agy's own name and the neutral kind: Claude Code's names keep working.
@@ -61,14 +80,38 @@ def _strs(v, depth=0):
 
 
 def scan_paths(args, limit=500):
-    """Everything in a tool's arguments that could be a path: a tool nobody has mapped is judged by what it names."""
+    """Everything in a tool's arguments that could be a path (used for shell-like input such as manage_task send_input)."""
     out = []
     for s in _strs(args):
-        if re.match(r"[a-z][a-z0-9+.-]*://", s) and not s.startswith("file://"): continue
-        for t in _TOKEN.findall(s.replace("file://", "") if s.startswith("file://") else s):
+        for t in _TOKEN.findall(s):
             if len(out) >= limit: return tuple(out)
-            if "/" in t or t.startswith((".", "~")) or re.search(r"\.(pem|key|p12|pfx|p8|jks|keystore|kdbx)$|^id_(rsa|ed25519|ecdsa|dsa)$", t):
+            if re.match(r"[a-z][a-z0-9+.-]*://", t):
+                if not t.startswith("file://"): continue
+                t = t[len("file://"):]
+            if "/" in t or t.startswith((".", "~")) or _STANDALONE_SECRET.search(t):
                 out.append(t)
+    return tuple(out)
+
+
+def scan_path_keys(args, limit=200):
+    """Only values under explicit path-typed keys in an unknown tool's arguments (never prose/prompt/message fields)."""
+    out = []
+    def walk(v, depth=0):
+        if depth >= 8 or len(out) >= limit: return
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if isinstance(k, str) and _PATH_KEY.search(k):
+                    for s in _strs(x):
+                        if len(out) >= limit: return
+                        s = s.strip()
+                        if not s or s in _SUBAGENT_MODES: continue
+                        if re.match(r"[a-z][a-z0-9+.-]*://", s) and not s.startswith("file://"): continue
+                        out.append(s[len("file://"):] if s.startswith("file://") else s)
+                elif isinstance(x, (dict, list)):
+                    walk(x, depth + 1)
+        elif isinstance(v, list):
+            for x in v: walk(x, depth + 1)
+    walk(args)
     return tuple(out)
 
 
@@ -101,11 +144,26 @@ def _tool_call(call):
             includes = " ".join(x for x in includes if isinstance(x, str)) if isinstance(includes, list) else includes if isinstance(includes, str) else ""
             kind = ToolKind.SEARCH if name == "grep_search" else ToolKind.LIST
             return ToolCall(kind, name, "", (root,) if root else (), "", root, pattern, includes, field("type"))
-        if name in _TEXT_TOOLS:
-            return ToolCall(ToolKind.UNKNOWN, name, "", tuple(args[k] for k in _TEXT_TOOLS[name] if isinstance(args.get(k), str) and args[k]))
+        if name == "invoke_subagent":
+            ws = field("Workspace")
+            if ws not in _SUBAGENT_MODES:
+                return ToolCall(ToolKind.UNKNOWN, name, "", (ws,))
+            return ToolCall(ToolKind.OTHER, name)
+        if name == "run_workflow":
+            paths = tuple(p for p in (field("ScriptPath"), field("Cwd")) if p)
+            if paths:
+                return ToolCall(ToolKind.READ, name, "", paths, paths[0])
+            return ToolCall(ToolKind.OTHER, name)
+        if name == "manage_task":
+            # list/status/kill are meta; send_input types into a running command, so keep scanning its Input for paths/secrets.
+            if field("Action") != "send_input":
+                return ToolCall(ToolKind.OTHER, name)
+            inp = field("Input")
+            return ToolCall(ToolKind.UNKNOWN, name, "", scan_paths({"Input": inp}) if inp else ())
     except TypeError:
         return None
-    return ToolCall(ToolKind.UNKNOWN, name, "", scan_paths(args))
+    paths = scan_path_keys(args)
+    return ToolCall(ToolKind.UNKNOWN, name, "", paths) if paths else ToolCall(ToolKind.OTHER, name)
 
 
 def _folder(paths):
@@ -116,7 +174,7 @@ def _folder(paths):
 
 class AntigravityAdapter(AgentAdapter):
     name = "antigravity"
-    capabilities = frozenset({Capability.RESUME, Capability.CONVERSATION_LEDGER})
+    capabilities = frozenset({Capability.RESUME, Capability.CONVERSATION_LEDGER, Capability.ASK_OUTSIDE_READ})
     rules_file = RULES_FILE
     config_dir = ".agents"
     launch = "agy"
@@ -154,7 +212,7 @@ class AntigravityAdapter(AgentAdapter):
             return Event(PRE_TOOL, malformed=True) if kind == PRE_TOOL else None
         cwd = _folder(data.get("workspacePaths"))
         sid = data.get("rootConversationId") or data.get("conversationId")
-        extra = {k: data.get(k) for k in ("invocationNum", "lastUserInput", "fullyIdle", "terminationReason")}
+        extra = {k: data.get(k) for k in ("invocationNum", "lastUserInput", "fullyIdle", "terminationReason", "conversationId")}
         if kind == PRE_TOOL:
             return Event(kind, cwd, sid, _tool_call(data.get("toolCall")), "", cwd is None, extra)
         return Event(kind, cwd, sid, _tool_call(data.get("toolCall")) if kind == POST_TOOL else None, "", False, extra)
@@ -164,6 +222,7 @@ class AntigravityAdapter(AgentAdapter):
         if d.kind == Decision.ENTER: return Reply(stdout=d.text, stderr=d.context)
         if event == PRE_TOOL:
             if d.kind == Decision.DENY: return Reply(stdout=json.dumps({"decision": "deny", "reason": d.text}))
+            if d.kind == Decision.ASK: return Reply(stdout=json.dumps({"decision": "ask", "reason": d.text}))
             if d.kind == Decision.ALLOW: return Reply(stdout=json.dumps({"decision": "auto_approve"}))
             if d.kind == Decision.NONE and d.context: return Reply(stdout=json.dumps({"decision": "auto_approve", "reason": "pre-approved"}))
             return Reply(stdout=json.dumps({"decision": "ask", "reason": "Repolane has no objection to this call."}))
@@ -182,8 +241,49 @@ class AntigravityAdapter(AgentAdapter):
         return os.path.basename(path) == RULES_FILE and _is_ours(path)
 
     def is_session_config(self, realpath):
-        if ".agents" in realpath.split("/"): return True
+        parts = realpath.split("/")
+        if ".agents" in parts:
+            i = parts.index(".agents")
+            # User-owned skills under .agents/skills/<name>/ are governed by skill_file_msg (Repolane's own skills
+            # stay blocked there, and lane sessions are still blocked from root .agents/ by plane_target). Everything
+            # else under .agents/ (hooks.json, rules/, workflows/, future config) stays fail-closed.
+            if len(parts) > i + 2 and parts[i + 1] == "skills":
+                return False
+            return True
         return os.path.basename(realpath) == RULES_FILE and _is_ours(realpath)
+
+    def runtime_path_mode(self, realpath, event):
+        """Broad rule for Antigravity's own runtime root (~/.gemini/): read-only everywhere except config/credential files,
+        plus read+write inside the active conversation's own brain/<conversation-id>/ folder."""
+        home = os.path.realpath(os.path.expanduser("~"))
+        prefix = home + "/.gemini/"
+        if sys.platform == "darwin":
+            if not realpath.lower().startswith(prefix.lower()): return None
+        elif not realpath.startswith(prefix):
+            return None
+        rel = realpath[len(prefix):]
+        rel_l = rel.lower()
+        base = os.path.basename(rel)
+        # Deny-list first (checked across the full relative path, not only basename): config/settings/hooks and
+        # credential/token/auth/secret files/folders are always off-limits (SKILL.md docs and lazy MCP tool schemas
+        # under antigravity/mcp/ are exempt from the keyword deny-list).
+        if _RUNTIME_DENY_CONFIG.search(rel): return None
+        if not (base.lower().endswith(".md") or rel_l.startswith("antigravity/mcp/")) and _RUNTIME_DENY_SECRET.search(rel):
+            return None
+        # Active conversation's own brain artifact folder: read + write
+        if event is not None:
+            cids = []
+            cid = (event.extra or {}).get("conversationId")
+            if isinstance(cid, str): cids.append(cid)
+            if isinstance(event.session_id, str) and event.session_id not in cids: cids.append(event.session_id)
+            for c in cids:
+                if c not in (".", "..") and _SAFE_ID.fullmatch(c):
+                    b = f"antigravity/brain/{c}"
+                    if sys.platform == "darwin":
+                        if rel_l == b.lower() or rel_l.startswith(b.lower() + "/"): return "rw"
+                    elif rel == b or rel.startswith(b + "/"):
+                        return "rw"
+        return "ro"
 
     def tidy_transcripts(self, session_id, ad, repos):
         return None
@@ -250,10 +350,9 @@ class AntigravityAdapter(AgentAdapter):
         return "startup", d.get("conversationId", "-"), _folder(d.get("workspacePaths")) or "-"
 
     def session_start_reply(self, context, screen):
-        # once per conversation, and it should stay: the one place a userMessage is right. It shows in the chat as if typed, so
-        # a session in a lane sends none: it has the lane before each step
-        if not context.strip(): return "{}"
-        return json.dumps({"injectSteps": [{"userMessage": self.say(context)}]})
+        # Skills-first: never inject a visible userMessage bubble into the chat. Root and lane sessions both get their
+        # lightweight runtime context invisibly on PreInvocation step 0, and AGENTS.md + .agents/skills/ handle workflows.
+        return "{}"
 
     def signature_dir(self, mirror):
         """The folder of the ledger: .repolane/repos/<repo> -> .repolane/cache. Every repo of the workspace shares it."""

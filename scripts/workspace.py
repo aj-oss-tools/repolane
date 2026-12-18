@@ -544,19 +544,43 @@ def doctor(ad, fix=False, assume_yes=False, quiet=False):
         lines.append(("note", Y, f"no status line set (optional): lane doctor --fix adds {roots.STATUSLINE_CMD}", ""))
 
     # 10. Repolane's skills, each agent's copy, in the root and every lane's root (a skill of the user's by the same name is kept)
+    from agents import skills as _skills
     folders = [ad] + sorted(f"{ad}/lanes/{l}" for l in sorted({lane for lane, _ in lane_settings(ad)}) if os.path.isdir(f"{ad}/lanes/{l}"))
+    ags = agents_of(ad)
+    collided = set()
+    for f in folders:
+        where = os.path.relpath(f, ad)
+        pfx = "" if where == "." else where + "/"
+        for la, ta, lp, tp in _skills.shared_dir_collisions(ags, f):
+            if fix and os.path.islink(lp):
+                moved = _skills.split_shared_dir(PRODUCT, lp, tp)
+                note = f" ({len(moved)} custom skill(s) kept as per-skill symlinks)" if moved else ""
+                lines.append(("fixed", G, f"split {pfx}{la.skills_dir} from {pfx}{ta.skills_dir}{note}", ""))
+            elif os.path.islink(lp):
+                collided.add((f, la.name))
+                collided.add((f, ta.name))
+                report(False, f"{pfx}{la.skills_dir} is a symlink to {pfx}{ta.skills_dir} (the two agents' copies of Repolane's skills overwrite each other)",
+                       "run: lane doctor --fix (converts custom skills to per-skill symlinks)")
+            else:
+                collided.add((f, la.name))
+                collided.add((f, ta.name))
+                report(False, f"{pfx}{la.skills_dir} and {pfx}{ta.skills_dir} resolve to the same folder (a parent folder is symlinked)",
+                       "make the two parent folders separate directories so each agent can hold its own Repolane skills")
     n_ok, stale = 0, []
-    for a in agents_of(ad):
+    for a in ags:
         for f in folders:
+            if (f, a.name) in collided: continue
             sts = a.skills_state(PRODUCT, f)
             if fix and any(s in ("missing", "old", "retired") for _, s in sts):
-                a.install_skills(PRODUCT, f); sts = a.skills_state(PRODUCT, f)
+                a.install_skills(PRODUCT, f)
+                if f == ad: _skills.exclude(ad, a, PRODUCT)
+                sts = a.skills_state(PRODUCT, f)
             where = os.path.relpath(f, ad)
             for n, s in sts:
                 if s == "ours": n_ok += 1
                 elif s == "mine": lines.append(("note", Y, f"{'' if where == '.' else where + '/'}{a.skills_dir}/{n} is your own skill, so Repolane's of that name is not installed", ""))
                 else: stale.append((where, a, n, s))
-    if not stale:
+    if not stale and not collided:
         report(True, f"Repolane's skills are in place ({n_ok} cop{'y' if n_ok == 1 else 'ies'} in {len(folders)} folder(s), version {ver}'s)")
     for where, a, n, s in stale:
         what = {"missing": "is missing", "old": "is an earlier version's", "retired": "is no longer shipped"}[s]
@@ -566,12 +590,34 @@ def doctor(ad, fix=False, assume_yes=False, quiet=False):
     if ag.name != agents.DEFAULT:
         folders = [ad] + sorted({os.path.dirname(os.path.dirname(p)) for _, p in lane_settings(ad)})
         bad = [(f, w) for f in folders for w in ag.check_folder(f)]
+        if fix and bad:
+            from agents.base import Layout
+            r = roots.Roots(PRODUCT, env={"LANE_WORKSPACE": ad})
+            layout = Layout(r.ad, r.product, r.mode, r.repos, r.lanes_dir, r.memory, r.knowledge, r.cache)
+            repaired = 0
+            for f in dict.fromkeys(f for f, _ in bad):
+                where = os.path.relpath(f, ad)
+                lane = where.split("/")[1] if where.startswith("lanes/") else ""
+                try:
+                    if not lane:
+                        ag.refresh_workspace(PRODUCT, ad)
+                    else:
+                        rels = ag.install_lane(layout, f, lane, r.memory) or []
+                        if rels and ag.name == "antigravity":
+                            from agents import antigravity_setup
+                            antigravity_setup.exclude(f, rels)
+                    repaired += 1
+                except AgentRefusal:
+                    pass
+            if repaired:
+                lines.append(("fixed", G, f"{ag.name}'s hooks and rules written in {repaired} folder(s)", ""))
+            bad = [(f, w) for f in folders for w in ag.check_folder(f)]
         if not bad:
             report(True, f"{ag.name}'s hooks and rules are in all {len(folders)} session folder(s)")
         for f, w in bad:
             where = os.path.relpath(f, ad)
             lane = where.split("/")[1] if where.startswith("lanes/") else ""
-            report(False, f"{B}{where}: {w}{N}", f"run: lane resume {lane}" if lane else f"run: lane init --agent {ag.name}")
+            report(False, f"{B}{where}: {w}{N}", f"run: lane doctor --fix (or: lane resume {lane})" if lane else f"run: lane doctor --fix (or: lane init --agent {ag.name})")
 
     flush()
     if quiet and problems:
@@ -686,6 +732,9 @@ def init(argv):
     for m in made: say("made", G, m)
     for rel, st in roots.claude_files_state(PRODUCT, ad):
         if st == "mine": say("kept", Y, f".claude/{rel} is yours: kept, Repolane's file of that name is not installed")
+    from agents import skills as _skills
+    for la, ta, _, _ in _skills.shared_dir_collisions(agents_of(ad), ad):
+        say("warn", Y, f"{la.skills_dir} is a symlink to {ta.skills_dir}: each agent needs its own copy of Repolane's skills — run `lane doctor --fix` to convert custom skills to per-skill symlinks")
     for a in agents_of(ad):
         for n, st in a.skills_state(PRODUCT, ad):
             if st == "mine": say("kept", Y, f"{a.skills_dir}/{n} is yours: kept, Repolane's skill of that name is not installed")

@@ -149,6 +149,8 @@ assert_eq "agy in a lane cannot write its lane's" deny "$(D "$LR" write_file "$L
 assert_eq "nor edit Claude Code's copy there" deny "$(D "$LR" edit_file "$LR/.claude/skills/lane-start/SKILL.md")"
 assert_eq "agy at the root cannot write the root's" deny "$(D "$W2" write_file "$W2/.agents/skills/lane-finish/SKILL.md")"
 assert_eq "nor Claude Code's" deny "$(D "$W2" write_file "$W2/.claude/skills/lane-finish/SKILL.md")"
+assert_eq "agy at the root CAN write a user-owned skill under .agents/skills/" ask "$(D "$W2" write_file "$W2/.agents/skills/career-inbox-sync/SKILL.md")"
+assert_eq "agy in a lane still cannot write root .agents/skills/ (plane gate)" deny "$(D "$LR" write_file "$W2/.agents/skills/career-inbox-sync/SKILL.md")"
 why=$(H "$W2" pre-tool-use "$(pre "$W2" write_file "$W2/.claude/skills/lane-finish/SKILL.md")" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("reason",""))')
 assert_contains "the refusal says why" "$why" "it is one of Repolane's"
 assert_not_contains "and names the owner, not a placeholder" "$why" "__OWNER__"
@@ -174,6 +176,32 @@ for ag in claude antigravity; do
   assert_eq "$ag: committed, it stays clean through lane commands" "" "$(git -C "$W" status --porcelain -uall)"
 done
 assert_eq "Antigravity adds nothing to commit at the root" "$(cat "$T/st-claude")" "$(cat "$T/st-antigravity")"
+
+echo "-- symlinked .claude/skills -> ../.agents/skills is detected and split by doctor --fix"
+W4="$T/ws4"; mkdir -p "$W4/.agents/skills/my-custom" "$W4/.claude"
+printf -- '---\nname: my-custom\ndescription: custom user skill\n---\nkeep me\n' > "$W4/.agents/skills/my-custom/SKILL.md"
+ln -s ../.agents/skills "$W4/.claude/skills"
+L "$T" init "$W4" --owner Pat --yes --claude-home "$T/claude4" --agent antigravity; assert_eq "init over symlinked skills" 0 "$RC"
+assert_contains "init warns about symlinked skills dir" "$OUT" "is a symlink to .agents/skills"
+L "$W4" doctor; assert_eq "doctor fails on symlinked skills dir" 1 "$RC"
+assert_contains "doctor names the symlink collision" "$OUT" ".claude/skills is a symlink to .agents/skills"
+assert_contains "doctor suggests --fix" "$OUT" "per-skill symlinks"
+L "$W4" doctor --fix --yes; assert_eq "doctor --fix splits it" 0 "$RC"
+assert ".claude/skills is now a real directory" test -d "$W4/.claude/skills" -a ! -L "$W4/.claude/skills"
+assert "custom skill is preserved as a per-skill symlink" test -L "$W4/.claude/skills/my-custom"
+assert_contains "custom skill content is intact" "$(cat "$W4/.claude/skills/my-custom/SKILL.md")" "keep me"
+assert_contains "Claude copy has Claude wording" "$(cat "$W4/.claude/skills/lane-start/SKILL.md")" 'EnterWorktree name="<id>"'
+assert_contains "Antigravity copy has Antigravity wording" "$(cat "$W4/.agents/skills/lane-start/SKILL.md")" "ask the owner to start a new session"
+L "$W4" doctor; assert_eq "doctor passes cleanly after fix" 0 "$RC"
+
+echo "-- dangling .claude/skills -> ../.agents/skills does not crash lane init --git, and doctor --fix keeps git clean"
+W5="$T/ws5"; mkdir -p "$W5/.claude"
+ln -s ../.agents/skills "$W5/.claude/skills"
+L "$T" init "$W5" --owner Pat --yes --git --claude-home "$T/claude5" --agent antigravity; assert_eq "init over dangling skills symlink" 0 "$RC"
+assert_contains "init warns about dangling symlink" "$OUT" "is a symlink to .agents/skills"
+L "$W5" doctor --fix --yes; assert_eq "doctor --fix repairs dangling symlink" 0 "$RC"
+assert_eq "repaired skills stay excluded from git status" "" "$(git -C "$W5" status --porcelain -uall | grep 'skills/' || true)"
+L "$W5" doctor; assert_eq "doctor passes after dangling symlink fix" 0 "$RC"
 
 echo "-- a clone gets none"
 init_plane >/dev/null 2>&1

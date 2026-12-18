@@ -14,7 +14,13 @@ EnterWorktree path=own lane root$|same: its path is inside the lane, so the unkn
 EnterWorktree name=own lane$|same
 EnterWorktree name=another lane$|same
 EnterWorktree name is a list$|same: an unknown tool has no field types to check, so a list is scanned, not refused as malformed
-Write .*/schema/generated/x.py$|A project rule says tool: Edit. On agy that means the WRITE kind, because write_file and edit_file are one rule to the person who wrote it, so it also refuses this Write. Stricter than Claude Code, on purpose'
+Write .*/schema/generated/x.py$|A project rule says tool: Edit. On agy that means the WRITE kind, because write_file and edit_file are one rule to the person who wrote it, so it also refuses this Write. Stricter than Claude Code, on purpose
+Read /home/some-other-checkout/package\.json$|Antigravity has ASK_OUTSIDE_READ: non-secret outside-workspace reads return ask (native prompt) instead of hard deny
+Read /home/Desktop/your-org/legacy-app/package\.json$|same
+Read /home/Desktop/your-org/docs/README\.md$|same
+Grep \{"pattern":"x","path":"/home/Desktop/x"\}$|same
+Glob \{"pattern":"\*","path":"/home/Desktop/x"\}$|same
+no origin at all says local-only, not 0:|Antigravity dedupes unchanged PreInvocation STATE payloads per conversation to avoid repeated token burn'
 out=$(LANE_GUARD_AGENT=antigravity bash "$PRODUCT/scripts/hooks/test-guard.sh" 2>&1)
 fails=$(printf '%s\n' "$out" | grep '^  FAIL' | sed -E 's#/[^ ]*/lane-test-guard\.[A-Za-z0-9]+##g')
 total=$(printf '%s\n' "$out" | grep -E '^[0-9]+/[0-9]+ cases passed' | cut -d' ' -f1)

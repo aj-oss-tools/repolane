@@ -22,3 +22,11 @@ protection:
   # `lane doctor` reminds you to run `lane sync` for a repo whose GitHub branch protection
   # has not been checked in this many days (or never). 0 turns the reminder off.
   sync_days:
+
+# Optional folders allowed directly at the workspace root without a lane (alias: unmanaged_dirs):
+# workspace_dirs:
+#   - notes
+#
+# Optional extra read-only paths allowed for file tools (secret checks still apply; writes stay blocked):
+# allow_read:
+#   - ~/handbook
