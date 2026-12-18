@@ -39,7 +39,11 @@ def main(argv):
                 # Skills go where a session starts: the lane's root (its own git repo, everything in it ignored), never a
                 # worktree, which is the repo's own and may have skills of its own.
                 if layout.mode == "workspace" and os.path.realpath(rest[0]) == os.path.realpath(f"{layout.ad}/lanes/{rest[1]}"):
-                    a.install_skills(layout.product, rest[0].rstrip("/"))
+                    from agents import skills as _skills
+                    folder = rest[0].rstrip("/")
+                    skip = {la.name for la, _, _, _ in _skills.shared_dir_collisions(every, folder)}
+                    if a.name not in skip:
+                        a.install_skills(layout.product, folder)
             elif cmd == "rules" and len(rest) == 2: a.install_lane_rules(layout, *rest)
             elif cmd == "folders" and not rest: a.grant_lane_folders(layout)
             elif cmd == "check-repo" and len(rest) == 2:

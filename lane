@@ -27,6 +27,20 @@ source "$S/roots.sh"
 # (A hook that names its agent runs in that agent's own way, and does not read another agent's variable.)
 if { [ "${1:-}" = hook ] || [ "${1:-}" = statusline ]; } && [ "${2:-}" != --agent ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "$CLAUDE_PROJECT_DIR" ]; then lane_resolve_roots "$CLAUDE_PROJECT_DIR"
 else lane_resolve_roots; fi
+# Detect when an external tool (such as Antigravity's built-in Worktree mode) created a git worktree of the workspace root
+# itself: .git is a file pointing to <real-ws>/.git/worktrees/..., so lanes/, mirrors, and hooks are missing here.
+if [ "${LANE_MODE:-}" = workspace ] && [ -f "$AD/.git" ] && [ "${1:-}" != hook ]; then
+  _gd=$(sed -n 's/^gitdir:[[:space:]]*//p' "$AD/.git" 2>/dev/null)
+  case "$_gd" in */.git/worktrees/*)
+    _real_ws="${_gd%%/.git/worktrees/*}"
+    if [ -d "$_real_ws/.repolane" ] && [ "$_real_ws" != "$AD" ]; then
+      printf 'lane: this folder (%s) is an external git worktree of Repolane workspace %s.\n' "$AD" "$_real_ws" >&2
+      printf '      Repolane manages its own worktrees under lanes/ — lanes/, mirrors, and hooks are not present here.\n' >&2
+      printf '      Open %s directly (with Antigravity Worktree mode OFF), or open %s/lanes/<id>/.\n' "$_real_ws" "$_real_ws" >&2
+      exit 2
+    fi ;;
+  esac
+fi
 # a workspace takes the installed version's rule files (and data migrations) on the first run after an upgrade; not
 # for `lane doctor`, which reports a stale workspace (and repairs it with --fix) rather than hide it, nor for the
 # doctor's own probe of the hook path

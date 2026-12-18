@@ -64,7 +64,9 @@ L "$WS" doctor; assert_eq "a missing hooks.json fails the doctor" 1 "$RC"; asser
 L "$WS" resume L1; assert "lane resume puts it back" test -f "$WT/.agents/hooks.json"
 rm "$LR/AGENTS.md"
 L "$WS" doctor; assert_eq "a missing AGENTS.md fails the doctor" 1 "$RC"
-L "$WS" resume L1; assert "lane resume puts that back" test -f "$LR/AGENTS.md"
+L "$WS" doctor --fix --yes; assert_eq "lane doctor --fix repairs missing Antigravity hooks/rules" 0 "$RC"
+assert "doctor --fix put AGENTS.md back" test -f "$LR/AGENTS.md"
+assert_eq "worktree git status stays clean after doctor --fix" "" "$(git -C "$WT" status --porcelain)"
 echo '{"mine":{}}' > "$WT/.agents/hooks.json"
 L "$WS" doctor; assert_eq "somebody else's hooks.json fails the doctor" 1 "$RC"
 L "$WS" resume L1; assert_eq "and is not overwritten" 3 "$RC"; assert_contains "resume says so" "$OUT" "does not guess at merging"
@@ -109,6 +111,10 @@ assert_not_contains "never EnterWorktree" "$r" "EnterWorktree"
 assert_eq "a push to main: deny" deny "$(D "$LR" run_command "$(c 'git -C api push origin main')")"
 assert_eq "ordinary work: ask, agy's own check decides" ask "$(D "$LR" run_command "$(c 'git -C api status')")"
 assert_eq "a read-only lane command: auto_approve" auto_approve "$(D "$LR" run_command "$(c 'lane-status')")"
+mkdir -p "$HOME/.local/bin"; ln -sf "$BIN/lane" "$HOME/.local/bin/lane"; ln -sf "$BIN/lane-status" "$HOME/.local/bin/lane-status"
+assert_eq "calling ~/.local/bin/lane by absolute path in non-login shell: ask (not blocked as outside workspace)" ask "$(D "$WS" run_command "$(c "$HOME/.local/bin/lane doctor")")"
+assert_eq "calling ~/.local/bin/lane-status by absolute path: auto_approve" auto_approve "$(D "$LR" run_command "$(c "$HOME/.local/bin/lane-status")")"
+assert_eq "writing to ~/.local/bin/lane stays denied" deny "$(D "$LR" run_command "$(c "echo x > $HOME/.local/bin/lane")")"
 assert_eq "a lane command that writes: ask" ask "$(D "$LR" run_command "$(c 'lane-memory file x lane')")"
 assert_eq "a secret by read_file: deny" deny "$(D "$LR" read_file "$(p "$WT/.env")")"
 assert_eq "a lane file by read_file: auto_approve" auto_approve "$(D "$LR" read_file "$(p "$WT/a.txt")")"
@@ -118,6 +124,11 @@ assert_eq "memory by read_file: auto_approve" auto_approve "$(D "$LR" read_file 
 assert_eq "memory by write_file: deny" deny "$(D "$LR" write_file "$(p "$WS/.repolane/memory/new.md")")"
 assert_eq "its own lane file by write_file: auto_approve" auto_approve "$(D "$LR" write_file "$(p "$WS/.repolane/registry/lanes/L1.md")")"
 assert_eq "another lane from here: deny" deny "$(D "$LR" read_file "$(p "$WS/lanes/T1/told/AGENTS.md")")"
+assert_eq "relative path to another lane (read_file): deny" deny "$(D "$LR" read_file "$(p "../T1/told/AGENTS.md")")"
+assert_eq "relative path to another lane (write_file): deny" deny "$(D "$LR" write_file "$(p "../T1/told/x.txt")")"
+assert_eq "relative path to mirror (write_file): deny" deny "$(D "$LR" write_file "$(p "../../.repolane/repos/api/README.md")")"
+assert_eq "multi-path move into config.yml: deny" deny "$(D "$LR" move "$(python3 -c 'import json,sys;print(json.dumps({"Source":sys.argv[1],"Destination":sys.argv[2]}))' "$WT/a.txt" "$WS/.repolane/config.yml")")"
+assert_eq "multi-path move into another lane: deny" deny "$(D "$LR" move "$(python3 -c 'import json,sys;print(json.dumps({"Source":sys.argv[1],"Destination":sys.argv[2]}))' "$WT/a.txt" "$WS/lanes/T1/told/x.txt")")"
 assert_eq "a worktree session reads the same way" deny "$(D "$WT" run_command "$(c 'cat .env')")"
 assert_eq "the session's folder comes from workspacePaths, not the hook's cwd" auto_approve "$(D "$LR" read_file "$(p "$LR/web/README.md")")"
 echo "-- agy's own config"
@@ -131,26 +142,61 @@ assert_eq "the sed way onto config.yml from the root: deny" deny "$(D "$WS" run_
 assert_eq "lane init --agent from the root: deny" deny "$(D "$WS" run_command "$(c 'lane init --agent claude')")"
 assert_eq "the repo's own AGENTS.md is editable" auto_approve "$(D "$WS/lanes/T1" edit_file "$(p "$WS/lanes/T1/told/AGENTS.md")")"
 assert_eq "Claude's settings are off limits too" deny "$(D "$LR" write_file "$(p "$WT/.claude/settings.local.json")")"
-G="$HOME/.gemini"; mkdir -p "$G"
-for f in "$G/oauth_creds.json" "$G/antigravity-cli/settings.json" "$G/config/hooks.json" "~/.gemini/oauth_creds.json"; do
+G="$HOME/.gemini"; mkdir -p "$G/config/plugins/gmail/skills/gmail" "$G/config/skills/custom" "$G/antigravity/builtin/skills/built" "$G/antigravity/mcp/gmail" "$G/antigravity/brain/c1" "$G/antigravity/brain/other" "$G/oauth" "$G/hooks"
+: > "$G/oauth_creds.json"; : > "$G/antigravity/mcp_config.json"; : > "$G/oauth/user.json"; : > "$G/config.yml"; : > "$G/hooks/pre-tool.sh"
+echo '# gmail' > "$G/config/plugins/gmail/skills/gmail/SKILL.md"
+echo '# custom' > "$G/config/skills/custom/SKILL.md"
+echo '# built' > "$G/antigravity/builtin/skills/built/SKILL.md"
+echo '{}' > "$G/antigravity/mcp/gmail/send.json"
+echo '# guide' > "$G/antigravity/mcp/gmail/instructions.md"
+echo '# plan' > "$G/antigravity/brain/c1/plan.md"
+echo '# other' > "$G/antigravity/brain/other/plan.md"
+: > "$G/antigravity/brain/c1/.env"
+ln -sf "$G/oauth_creds.json" "$G/antigravity/brain/c1/escape.json"
+for f in "$G/oauth_creds.json" "$G/antigravity-cli/settings.json" "$G/config/hooks.json" "$G/antigravity/mcp_config.json" "$G/oauth/user.json" "$G/config.yml" "$G/hooks/pre-tool.sh" "~/.gemini/oauth_creds.json"; do
   assert_eq "read_file $f: deny" deny "$(D "$LR" read_file "$(p "$f")")"
   assert_eq "write_file $f: deny" deny "$(D "$LR" write_file "$(p "$f")")"
   assert_eq "cat $f: deny" deny "$(D "$LR" run_command "$(c "cat $f")")"
 done
+assert_eq "grep_search over ~/.gemini/antigravity (contains mcp_config.json): deny" deny "$(D "$LR" grep_search "$(python3 -c 'import json,sys;print(json.dumps({"SearchPath":sys.argv[1],"Query":"."}))' "$G/antigravity")")"
+for f in "$G/config/plugins/gmail/skills/gmail/SKILL.md" "$G/config/skills/custom/SKILL.md" "$G/antigravity/builtin/skills/built/SKILL.md" "$G/antigravity/mcp/gmail/send.json" "$G/antigravity/mcp/gmail/instructions.md" "$G/antigravity/brain/other/plan.md"; do
+  assert_eq "read_file runtime metadata $f: auto_approve" auto_approve "$(D "$LR" read_file "$(p "$f")")"
+  assert_eq "write_file runtime metadata $f: deny" deny "$(D "$LR" write_file "$(p "$f")")"
+done
+assert_eq "read_file active conversation brain: auto_approve" auto_approve "$(D "$LR" read_file "$(p "$G/antigravity/brain/c1/plan.md")")"
+assert_eq "write_file active conversation brain: auto_approve" auto_approve "$(D "$LR" write_file "$(p "$G/antigravity/brain/c1/plan.md")")"
+assert_eq "secret inside active brain is still denied" deny "$(D "$LR" read_file "$(p "$G/antigravity/brain/c1/.env")")"
+assert_eq "symlink escaping active brain to oauth_creds is denied" deny "$(D "$LR" read_file "$(p "$G/antigravity/brain/c1/escape.json")")"
 assert_eq "~/.gemini cannot become a reference" deny "$(D "$WS" run_command "$(c "lane-ref L1 add $G why")")"
-echo "-- tools nobody mapped"
+echo "-- tools nobody mapped (path-typed keys judged; prose/meta tools pass)"
 u(){ python3 -c 'import json,sys;print(json.dumps({sys.argv[1]:sys.argv[2]}))' "$1" "$2"; }
 assert_eq "an unknown tool naming nothing: ask" ask "$(D "$LR" brand_new_tool '{"x":"hello there"}')"
-assert_eq "an unknown tool naming a secret: deny" deny "$(D "$LR" brand_new_tool "$(u x "$WT/.env")")"
-assert_eq "naming it deep in its arguments: deny" deny "$(D "$LR" brand_new_tool "$(python3 -c 'import json,sys;print(json.dumps({"a":{"b":["please read "+sys.argv[1]+" now"]}}))' "$WT/.env")")"
-assert_eq "naming ~/.gemini: deny" deny "$(D "$LR" brand_new_tool '{"x":"~/.gemini/oauth_creds.json"}')"
-assert_eq "naming another lane: deny" deny "$(D "$LR" brand_new_tool "$(u x "$WS/lanes/T1/told/x")")"
-assert_eq "naming a place outside: deny" deny "$(D "$LR" brand_new_tool "$(u x "$HOME/x")")"
-assert_eq "naming the hook file: deny" deny "$(D "$LR" call_mcp_tool "$(u Arguments "$WT/.agents/hooks.json")")"
-assert_eq "naming a lane file: ask, never allow" ask "$(D "$LR" brand_new_tool "$(u x "$WT/a.txt")")"
+assert_eq "an unknown tool with a path-typed key naming a secret: deny" deny "$(D "$LR" brand_new_tool "$(u file_path "$WT/.env")")"
+assert_eq "nested path-typed key naming a secret: deny" deny "$(D "$LR" brand_new_tool "$(python3 -c 'import json,sys;print(json.dumps({"a":{"target_file":sys.argv[1]}}))' "$WT/.env")")"
+assert_eq "path-typed key naming ~/.gemini oauth: deny" deny "$(D "$LR" brand_new_tool '{"path":"~/.gemini/oauth_creds.json"}')"
+assert_eq "path-typed key naming another lane: deny" deny "$(D "$LR" brand_new_tool "$(u directory "$WS/lanes/T1/told/x")")"
+assert_eq "path-typed key naming a place outside: deny" deny "$(D "$LR" brand_new_tool "$(u path "$HOME/x")")"
+assert_eq "path-typed key naming the hook file: deny" deny "$(D "$LR" brand_new_tool "$(u file_path "$WT/.agents/hooks.json")")"
+assert_eq "path-typed key naming a lane file: ask, never allow" ask "$(D "$LR" brand_new_tool "$(u path "$WT/a.txt")")"
+assert_eq "an unknown tool mentioning a path in prose (prompt/note): ask" ask "$(D "$LR" brand_new_tool '{"prompt":"see ~/.gemini/antigravity/brain/c1/plan.md and .env"}')"
 assert_eq "a url is not a path" ask "$(D "$LR" read_url_content '{"Url":"https://example.com/a/.env"}')"
 assert_eq "send_message that mentions .env: ask" ask "$(D "$LR" send_message '{"Message":"do not read .env or /etc/passwd","Recipient":"x"}')"
-sub(){ python3 -c 'import json,sys;print(json.dumps({"Prompt":"read .env","Workspace":sys.argv[1]}))' "$1"; }
+for mt in call_mcp_tool mcp_gmail_list_messages update_steps update_focus ask_custom_permission swarm search_marketplace list_plugin_accounts future_tool_v99; do
+  assert_eq "non-fs tool $mt mentioning external path in prose: ask" ask "$(D "$LR" "$mt" '{"note":"see ~/.gemini/antigravity/brain/c1/plan.md"}')"
+done
+assert_eq "future runtime dir under ~/.gemini/ is readable too" auto_approve "$(D "$LR" read_file "$(p "$G/future-feature/guide.md")")"
+assert_eq "manage_task status: ask" ask "$(D "$LR" manage_task '{"Action":"status","TaskId":"t1"}')"
+assert_eq "manage_task send_input naming .env: deny" deny "$(D "$LR" manage_task "$(python3 -c 'import json,sys;print(json.dumps({"Action":"send_input","TaskId":"t1","Input":"cat "+sys.argv[1]}))' "$WT/.env")")"
+assert_eq "manage_task send_input with https:// prefix + .env: deny" deny "$(D "$LR" manage_task "$(python3 -c 'import json,sys;print(json.dumps({"Action":"send_input","TaskId":"t1","Input":"https://x && cat "+sys.argv[1]}))' "$WT/.env")")"
+assert_eq "manage_task send_input naming credentials.json: deny" deny "$(D "$LR" manage_task '{"Action":"send_input","TaskId":"t1","Input":"cat credentials.json"}')"
+assert_eq "capitalized _PATH_KEY (Cwd) in another lane: deny" deny "$(D "$LR" brand_new_tool "$(u Cwd "$WS/lanes/T1")")"
+assert_eq "read_resource Uri file://.env: deny" deny "$(D "$LR" read_resource "$(u Uri "file://$WT/.env")")"
+assert_eq "run_workflow with only Description: ask" ask "$(D "$LR" run_workflow '{"Description":"mention ~/.gemini/x"}')"
+assert_eq "run_workflow inside lane is ask, never auto_approve" ask "$(D "$LR" run_workflow "$(python3 -c 'import json,sys;print(json.dumps({"ScriptPath":sys.argv[1]}))' "$WT/a.txt")")"
+assert_eq "run_workflow with ScriptPath in another lane: deny" deny "$(D "$LR" run_workflow "$(python3 -c 'import json,sys;print(json.dumps({"ScriptPath":sys.argv[1]}))' "$WS/lanes/T1/x.py")")"
+assert_eq "run_workflow with Cwd in another lane: deny" deny "$(D "$LR" run_workflow "$(python3 -c 'import json,sys;print(json.dumps({"ScriptPath":sys.argv[1],"Cwd":sys.argv[2]}))' "$WT/a.txt" "$WS/lanes/T1")")"
+sub(){ python3 -c 'import json,sys;print(json.dumps({"Prompt":"read .env and ~/.gemini/antigravity/brain/c1/plan.md","Workspace":sys.argv[1]}))' "$1"; }
+assert_eq "invoke_subagent with inherit mode: ask" ask "$(D "$LR" invoke_subagent "$(sub inherit)")"
 assert_eq "invoke_subagent in this lane: ask" ask "$(D "$LR" invoke_subagent "$(sub "$LR")")"
 assert_eq "invoke_subagent in another lane: deny" deny "$(D "$LR" invoke_subagent "$(sub "$WS/lanes/T1")")"
 cw(){ python3 -c 'import json,sys;print(json.dumps({"CommandLine":sys.argv[1],"Cwd":sys.argv[2]}))' "$1" "$2"; }
@@ -209,32 +255,70 @@ rm "$WS/.repolane/registry/rules.yaml"
 echo "-- context, each step"
 inv(){ python3 -c 'import json,sys;print(json.dumps({"conversationId":sys.argv[2],"workspacePaths":[sys.argv[1]],"invocationNum":int(sys.argv[3]),"lastUserInput":"fix the login"}))' "$1" "$2" "$3"; }
 ctx(){ H "$1" user-prompt-submit "$(inv "$1" "$2" "$3")" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(sys.argv[1] if "systemMessage" in str(d.keys()) else "\n".join(s["ephemeralMessage"] for s in d["injectSteps"]))' SYSTEM; }
-c1=$(ctx "$LR" c1 0); c2=$(ctx "$LR" c1 1)
+c1=$(ctx "$LR" c2 0)
 assert_contains "the lane's state" "$c1" "STATE of lane L1"
-assert_contains "the rules, each step, with no PreCompact to lean on" "$c1" "work only under lanes/L1/"
 assert_contains "memory" "$c1" "MEMORY"
-assert_contains "and again on the next step" "$c2" "STATE of lane L1"
-assert_contains "the rules again" "$c2" "work only under lanes/L1/"
-assert_contains "memory again: yesterday's ephemeral message is gone" "$c2" "MEMORY"
-ctxroot=$(ctx "$WS" c9 0); assert_contains "at the root too" "$ctxroot" "dispatcher root"
-for t in "$c1" "$ctxroot"; do for w in EnterWorktree ExitWorktree "claude --resume" Claude compaction; do assert_not_contains "context has no $w" "$t" "$w"; done; done
-assert_contains "the rules say they are restated each step" "$c1" "restated before each step"
-assert_contains "each step says what to do when a call is blocked" "$c1" "do not try another way to do the same thing"
-assert_contains "at the root too" "$ctxroot" "do not try another way to do the same thing"
-assert_contains "a first touch of a repo brings its rules on the next step" "$(printf '%s' x >/dev/null; D "$LR" edit_file "$(p "$WS/lanes/L1/web/README.md")" >/dev/null; ctx "$LR" c1 2)" "RULES for web"
-assert_contains "the lane's goal reaches the model each step" "$c2" "## Goal"
-assert_contains "and the lane commands" "$c2" "lane-park L1"
-assert_not_contains "the lane's log does not" "$c2" "## Log"
+assert_contains "the lane's goal reaches the model" "$c1" "## Goal"
+assert_contains "and the lane commands" "$c1" "lane-park L1"
+assert_not_contains "the lane's log does not" "$c1" "## Log"
+assert_not_contains "no duplicate keep_rules when Repolane's AGENTS.md is already loaded" "$c1" "restated before each step"
+c_own=$(ctx "$WS/lanes/T1/told" c_own 0)
+assert_contains "a worktree with its own AGENTS.md still gets keep_rules from the hook" "$c_own" "work only under lanes/T1/"
+assert_contains "and says what to do when a call is blocked" "$c_own" "do not try another way to do the same thing"
+assert_eq "unchanged next step is deduped to {} (no repeated token burn)" "{}" "$(H "$LR" user-prompt-submit "$(inv "$LR" c2 1)")"
+for w in EnterWorktree ExitWorktree "claude --resume" Claude compaction; do assert_not_contains "context has no $w" "$c1" "$w"; done
+# Creating a new dirty file changes git STATE (uncommitted count): next step sends ONLY the tiny STATE delta, not the full spec/memory again
+echo changed > "$WT/new-dirty.txt"
+c_delta=$(ctx "$LR" c2 1)
+assert_contains "git state change sends the fresh STATE block" "$c_delta" "STATE of lane L1"
+assert_not_contains "git state change does NOT re-send the lane spec or memory" "$c_delta" "## Goal"
+assert_not_contains "nor memory again" "$c_delta" "MEMORY"
+mkdir -p "$WS/career-hub" "$HOME/handbook"; echo '# notes' > "$WS/career-hub/notes.md"; echo '# guide' > "$HOME/handbook/guide.md"; : > "$HOME/handbook/.env"
+printf '\nworkspace_dirs:\n  - career-hub\n  - .repolane/cache\nallow_read:\n  - ~/handbook\n  - ~/.ssh\n' >> "$WS/.repolane/config.yml"
+assert_eq "workspace_dirs file read at root: auto_approve" auto_approve "$(D "$WS" read_file "$(p "$WS/career-hub/notes.md")")"
+assert_eq "workspace_dirs file write at root: auto_approve" auto_approve "$(D "$WS" write_file "$(p "$WS/career-hub/notes.md")")"
+assert_eq "reserved subpath in workspace_dirs (.repolane/cache) is ignored (ask, not auto_approve)" ask "$(D "$WS" write_file "$(p "$WS/.repolane/cache/evil.json")")"
+assert_eq "allow_read file read from lane: auto_approve" auto_approve "$(D "$LR" read_file "$(p "$HOME/handbook/guide.md")")"
+assert_eq "allow_read file write from lane stays denied" deny "$(D "$LR" write_file "$(p "$HOME/handbook/guide.md")")"
+assert_eq "secret inside allow_read stays denied" deny "$(D "$LR" read_file "$(p "$HOME/handbook/.env")")"
+assert_eq "grep_search over allow_read dir containing .env: deny" deny "$(D "$LR" grep_search "$(python3 -c 'import json,sys;print(json.dumps({"SearchPath":sys.argv[1],"Query":"."}))' "$HOME/handbook")")"
+mkdir -p "$HOME/Documents" "$HOME/.ssh"; echo '# spec' > "$HOME/Documents/spec.md"; echo key > "$HOME/.ssh/config"; : > "$HOME/.claude.json"; : > "$HOME/.zsh_history"
+ln -sf "$WS/lanes/T1/told/AGENTS.md" "$HOME/Documents/other-lane-link"
+assert_eq "non-secret outside-workspace read: ask (native prompt)" ask "$(D "$LR" read_file "$(p "$HOME/Documents/spec.md")")"
+assert_contains "outside-workspace read ask reason mentions allow_read" "$(why "$LR" read_file "$(p "$HOME/Documents/spec.md")")" "allow_read:"
+assert_eq "outside-workspace write stays hard deny" deny "$(D "$LR" write_file "$(p "$HOME/Documents/spec.md")")"
+assert_eq "credential dir (~/.ssh) read stays hard deny even if listed in allow_read" deny "$(D "$LR" read_file "$(p "$HOME/.ssh/config")")"
+assert_eq "~/.claude.json read stays hard deny" deny "$(D "$LR" read_file "$(p "$HOME/.claude.json")")"
+assert_eq "~/.zsh_history read stays hard deny" deny "$(D "$LR" read_file "$(p "$HOME/.zsh_history")")"
+assert_eq "outside symlink pointing into another lane stays hard deny" deny "$(D "$LR" read_file "$(p "$HOME/Documents/other-lane-link")")"
+assert_eq "\$HOME root read stays hard deny" deny "$(D "$LR" read_file "$(p "$HOME")")"
+if [ "$(uname -s)" = Darwin ]; then
+  assert_eq "macOS case-variant ~/.SSH/config stays hard deny" deny "$(D "$LR" read_file "$(p "$HOME/.SSH/config")")"
+fi
+assert_eq "mirror write at root stays denied" deny "$(D "$WS" write_file "$(p "$WS/.repolane/repos/api/README.md")")"
+assert_eq "lane read at root stays denied" deny "$(D "$WS" read_file "$(p "$LR/api/a.txt")")"
+c_root0=$(ctx "$WS" c9 0)
+assert_contains "root PreInvocation step 0 sends 1-line invisible context with owner" "$c_root0" "owner: Pat"
+assert_contains "and lists workspace_dirs" "$c_root0" "career-hub"
+assert_contains "and mentions ~/.local/bin/lane* fallback" "$c_root0" "~/.local/bin/lane*"
+assert_eq "root PreInvocation step 1 is deduped to {} (no repeated banner)" "{}" "$(H "$WS" user-prompt-submit "$(inv "$WS" c9 1)")"
+H "$LR" pre-tool-use "$(python3 -c 'import json,sys;print(json.dumps({"conversationId":"c2","workspacePaths":[sys.argv[1]],"toolCall":{"name":"edit_file","args":{"Path":sys.argv[2]}},"stepIdx":1}))' "$LR" "$WS/lanes/L1/web/README.md")" >/dev/null
+c_rules=$(ctx "$LR" c2 2)
+assert_contains "a first touch of a repo sends only its rules on the next step" "$c_rules" "RULES for web"
+assert_not_contains "without re-sending the lane spec" "$c_rules" "## Goal"
+assert_eq "subsequent unchanged step is deduped again" "{}" "$(H "$LR" user-prompt-submit "$(inv "$LR" c2 3)")"
+# Subagent with its own conversationId (different from rootConversationId c2) gets its own full context
+c_sub=$(H "$LR" user-prompt-submit "$(python3 -c 'import json,sys;print(json.dumps({"rootConversationId":"c2","conversationId":"sub-1","workspacePaths":[sys.argv[1]],"invocationNum":0,"lastUserInput":"check tests"}))' "$LR")" | python3 -c 'import json,sys;d=json.load(sys.stdin);print("\n".join(s["ephemeralMessage"] for s in d.get("injectSteps",[])))')
+assert_contains "subagent gets its own lane context instead of starving on parent hash" "$c_sub" "STATE of lane L1"
+# SessionStart clears cached hashes so a resumed conversation gets fresh context
+H "$LR" session-start "$(inv "$LR" c2 0)" >/dev/null
+assert_contains "resumed conversation receives fresh lane context after SessionStart" "$(ctx "$LR" c2 0)" "## Goal"
+# also record c1 once for the past-conversations section below
+H "$LR" user-prompt-submit "$(inv "$LR" c1 0)" >/dev/null
 ss=$(H "$LR" session-start "$(inv "$LR" c1 0)")
 assert_eq "a session in a lane puts nothing in the chat at the start" "{}" "$ss"
 ss=$(H "$WS" session-start "$(inv "$WS" c9 0)")
-assert_contains "at the root, SessionStart injects a userMessage" "$ss" '"userMessage"'
-assert_not_contains "never a systemMessage" "$ss" "systemMessage"
-for w in EnterWorktree ExitWorktree "claude --resume" Claude "! lane-menu"; do assert_not_contains "the dispatcher text has no $w" "$ss" "$w"; done
-assert_contains "it says how a lane is opened, in the app and the IDE too" "$ss" "in the Antigravity app or IDE"
-assert_contains "and what to do when a call is blocked" "$ss" "do not try another way to do the same thing"
-assert_contains "and names agy's rules file" "$ss" "The rules: AGENTS.md"
-assert_contains "the dispatcher text is the board" "$ss" "L1"
+assert_eq "at the root, SessionStart puts no fake userMessage bubble in chat (skills-first)" "{}" "$ss"
 echo "-- past conversations"
 H "$LR" user-prompt-submit "$(python3 -c 'import json,sys;print(json.dumps({"conversationId":"c1","workspacePaths":[sys.argv[1]],"invocationNum":0,"lastUserInput":"## lane — injected text"}))' "$LR")" >/dev/null
 L "$WS" sessions L1; assert_contains "a conversation is filed under its lane" "$OUT" "c1"; assert_contains "with what was said" "$OUT" "fix the login"
@@ -315,11 +399,23 @@ assert_contains "it answers in Claude Code's format" "$(CH "$LR" "$(cl "$LR" Rea
 assert_contains "it cannot rewrite agy's hooks" "$(CH "$LR" "$(cl "$LR" Write "$(fp "$WT/.agents/hooks.json")")")" '"permissionDecision": "deny"'
 assert_contains "or the choice of agent, from the root" "$(CH "$WS" "$(cl "$WS" Edit "$(fp "$WS/.repolane/config.yml")")")" '"permissionDecision": "deny"'
 assert_contains "its session-start still speaks Claude" "$(cd "$LR" && printf '{"source":"startup","session_id":"s","cwd":"%s"}' "$LR" | env -u LANE_WORKSPACE -u LANE_PRODUCT CLAUDE_PROJECT_DIR="$LR" lane hook session-start 2>/dev/null)" "hookSpecificOutput"
+mkdir -p "$HOME/.claude/skills/my-skill" "$HOME/.claude/shell-snapshots"
+echo '# skill' > "$HOME/.claude/skills/my-skill/SKILL.md"; echo 'export KEY=1' > "$HOME/.claude/shell-snapshots/snap.sh"; echo '{}' > "$HOME/.claude/settings.json"
+assert_not_contains "Claude Code can read ~/.claude/skills/*" "$(CH "$LR" "$(cl "$LR" Read "$(fp "$HOME/.claude/skills/my-skill/SKILL.md")")")" '"deny"'
+assert_contains "Claude Code cannot read ~/.claude/shell-snapshots/*" "$(CH "$LR" "$(cl "$LR" Read "$(fp "$HOME/.claude/shell-snapshots/snap.sh")")")" '"permissionDecision": "deny"'
+assert_contains "Claude Code cannot read ~/.claude/settings.json" "$(CH "$LR" "$(cl "$LR" Read "$(fp "$HOME/.claude/settings.json")")")" '"permissionDecision": "deny"'
 echo "-- a workspace that never opted in, and a clone"
 W2="$T/ws2"; mkdir -p "$W2"; L "$T" init "$W2" --owner Pat --yes --claude-home "$T/claude2"
 assert "no agy files" test ! -e "$W2/.agents"; assert "no AGENTS.md" test ! -e "$W2/AGENTS.md"; assert_not_contains "no agent line" "$(cat "$W2/.repolane/config.yml")" "agent:"
 L "$W2" agent name; assert_eq "it is Claude" claude "$OUT"
 assert_eq "a root Claude session may still edit config.yml, as always" "" "$(CH "$W2" "$(cl "$W2" Edit "$(fp "$W2/.repolane/config.yml")")" | grep deny)"
 L "$W2" init --agent antigravity --yes; assert_eq "opting in later works" 0 "$RC"; assert "and wires the root" test -f "$W2/.agents/hooks.json"
+# External git worktree of a --git workspace (e.g. Antigravity Worktree mode) is detected and points back to the real workspace
+W3="$T/ws-git"; mkdir -p "$W3"
+L "$T" init "$W3" --owner Pat --yes --git --claude-home "$T/claude3" --agent antigravity
+git -C "$W3" add -A && git -C "$W3" -c user.name=t -c user.email=t@t commit -q -m init
+git -C "$W3" worktree add -q -b agy-wt "$T/ext-wt"
+L "$T/ext-wt" status; assert_eq "lane inside external git worktree of workspace refuses with exit 2" 2 "$RC"
+assert_contains "and points back to the real workspace with Worktree mode advice" "$OUT" "Antigravity Worktree mode OFF"
 init_plane >/dev/null 2>&1; OUT=$(cd "$PLANE" && env -u LANE_PRODUCT -u LANE_WORKSPACE ./lane init --agent antigravity --yes </dev/null 2>&1); assert_contains "a clone does not take --agent" "$OUT" "unknown option --agent"
 finish

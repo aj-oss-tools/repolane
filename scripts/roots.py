@@ -74,6 +74,90 @@ class Roots:
             return "registry/config.yml"
         return rel
 
+    def _config_list(self, keys):
+        """Parse a simple YAML list (block, unindented block, or inline) for any of `keys` in config.yml."""
+        import re
+        try:
+            lines = open(self.config).read().splitlines()
+        except OSError:
+            return []
+        pat = re.compile(r"^(?:" + "|".join(re.escape(k) for k in keys) + r"):\s*(.*)$")
+        out, in_list = [], False
+        def strip_comment(line):
+            q = None
+            for i, ch in enumerate(line):
+                if q:
+                    if ch == q: q = None
+                elif ch in ("'", '"'): q = ch
+                elif ch == "#" and (i == 0 or line[i - 1].isspace()): return line[:i].rstrip()
+            return line.rstrip()
+        def add(raw):
+            v = raw.strip().strip("\"'")
+            if v and v not in out: out.append(v)
+        for line in lines:
+            s = strip_comment(line)
+            if not s.strip(): continue
+            m = pat.match(s)
+            if m:
+                rest = m.group(1).strip()
+                if rest.startswith("[") and rest.endswith("]"):
+                    for item in rest[1:-1].split(","): add(item)
+                    in_list = False
+                elif rest and rest != "[":
+                    add(rest); in_list = False
+                else:
+                    in_list = True
+                continue
+            if in_list:
+                st = s.lstrip()
+                if st.startswith("- "):
+                    add(st[2:])
+                elif st == "]":
+                    in_list = False
+                elif line[0].isspace():
+                    for item in st.rstrip(",").split(","): add(item)
+                else:
+                    in_list = False
+        return out
+
+    def workspace_dirs(self):
+        """Optional unmanaged folders allowed directly at the workspace root (workspace_dirs: or unmanaged_dirs: in config.yml)."""
+        cached = getattr(self, "_workspace_dirs", None)
+        if cached is not None: return cached
+        reserved = {"", ".", "..", ".repolane", "lanes", ".agents", ".claude", ".git"}
+        out = []
+        for raw in self._config_list(("workspace_dirs", "unmanaged_dirs")):
+            v = raw.strip("/")
+            parts = v.split("/")
+            if v and parts[0] not in reserved and ".." not in parts and not raw.startswith("/") and v not in out:
+                out.append(v)
+        self._workspace_dirs = tuple(out)
+        return self._workspace_dirs
+
+    def allow_read(self):
+        """Optional extra read-only paths configured in config.yml (allow_read:), resolved to realpaths and filtered."""
+        cached = getattr(self, "_allow_read", None)
+        if cached is not None: return cached
+        home = os.path.realpath(os.path.expanduser("~"))
+        sys_dirs = ("/etc", "/proc", "/sys", "/dev", "/boot", "/root", "/System", "/private/etc", "/var/root")
+        cred_dirs = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config", ".claude", ".claude.json",
+                     ".gemini", ".cursor", ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".gitconfig",
+                     ".password-store", "Library/Keychains")
+        def under(p, base):
+            if sys.platform == "darwin": p, base = p.lower(), base.lower()
+            return p == base or p.startswith(base + "/")
+        out = []
+        for raw in self._config_list(("allow_read",)):
+            p = os.path.expanduser(raw)
+            if not os.path.isabs(p): p = os.path.join(self.ad, p)
+            rp = os.path.realpath(p)
+            if not rp or rp == "/" or under(home, rp): continue
+            if any(under(rp, d) for d in sys_dirs): continue
+            if any(under(rp, f"{home}/{d}") for d in cred_dirs): continue
+            if rp not in out: out.append(rp)
+        self._allow_read = tuple(out)
+        return self._allow_read
+
     def owner(self):
         """Who the workspace belongs to: owner: name: in the config file, or a neutral word."""
         import re
@@ -249,8 +333,11 @@ def install_skills(product, ad):
     """Repolane's skills in the workspace root, each agent's copy where it looks (agents/skills.py), kept out of git. Returns
     the labels of what was written."""
     from agents import skills
+    ags = _agents_of(ad)
+    skip = {la.name for la, _, _, _ in skills.shared_dir_collisions(ags, ad)}
     made = []
-    for a in _agents_of(ad):
+    for a in ags:
+        if a.name in skip: continue
         written, _ = a.install_skills(product, ad)
         skills.exclude(ad, a, product)
         if written: made.append(f"{a.skills_dir}/ (Repolane's skills: {', '.join(written)})")
@@ -319,6 +406,9 @@ def main(argv):
     if cmd == "agent" and len(argv) == 2:
         here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
         print(_agents().configured(Roots(here).config)); return 0
+    if cmd == "workspace-dirs" and len(argv) == 2:
+        here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+        print(" ".join(Roots(here).workspace_dirs())); return 0
     if cmd == "lane-context" and len(argv) == 3:
         here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
         sys.stdout.write(Roots(here).lane_context(argv[2])); return 0

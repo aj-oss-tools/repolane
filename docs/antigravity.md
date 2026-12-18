@@ -20,6 +20,12 @@ cd lanes/ABC-123 && agy           # or open lanes/ABC-123/ in the app or the IDE
 The choice is one line in `.repolane/config.yml`, `agent: antigravity`. It works in a workspace only. A session cannot
 change it: the guard refuses writes to that file and refuses `lane init --agent`.
 
+> **Turn off Antigravity's built-in Worktree mode** when opening a Repolane workspace (or a lane folder). Repolane already
+> manages git worktrees under `lanes/<id>/<repo>/`. Starting a `--git` Repolane workspace in an Antigravity worktree
+> (`~/.gemini/antigravity/worktrees/...`) checks out only tracked config/memory files — without `lanes/`, `.repolane/repos/`,
+> or `.agents/hooks.json` (which are git-excluded), leaving the session both empty and unguarded. If `lane` is run inside
+> such a worktree, it detects the clash and points you back to the real workspace.
+
 ## What gets written
 
 `.agents/hooks.json` and `AGENTS.md` go in the workspace root, in each lane and in every worktree, because Antigravity does
@@ -46,6 +52,50 @@ workspace is guarded as well.
 runs unguarded, and Antigravity gives no sign of it. After opting in an existing workspace, `lane resume <lane>` wires a lane
 that was already there.
 
+## Dual-agent rules and custom instructions
+
+Unlike Claude Code's `CLAUDE.md`, Antigravity does not support `@`-imports inside `AGENTS.md`, and Repolane rewrites `AGENTS.md`
+on `lane upgrade`. If you run both Antigravity and Claude Code in the same workspace and have workspace-specific rules of your
+own, split them across three files so nothing collides or duplicates:
+
+- **`AGENTS.md`** — Repolane-managed Antigravity rules (rewritten on `lane upgrade`).
+- **`GEMINI.md`** — your own custom workspace rules (loaded automatically by Antigravity, never touched by Repolane).
+- **`CLAUDE.md`** — imports both:
+  ```markdown
+  @.repolane/REPOLANE.md
+  @GEMINI.md
+  ```
+
+If you previously symlinked `.claude/skills` to `../.agents/skills` (or vice versa), `lane init` warns and `lane doctor --fix`
+converts the directory symlink into a real directory with per-skill symlinks for your custom skills, so Claude Code and
+Antigravity each keep their own copy of Repolane's skills without overwriting each other.
+
+## Hybrid workspaces (`workspace_dirs` and `allow_read`)
+
+If your workspace holds everyday non-repo folders alongside Repolane-managed repos (for example `notes/` or `ops/`), list them
+in `.repolane/config.yml`:
+
+```yaml
+workspace_dirs:
+  - notes
+  - ops
+
+allow_read:
+  - ~/handbook
+```
+
+(`unmanaged_dirs:` is accepted as an alias for `workspace_dirs:`.) Root sessions can read and write `workspace_dirs` directly
+without pausing to list lanes, and any session can read paths under `allow_read` (secret checks still apply, and writes stay
+blocked). `.repolane/repos/*`, `lanes/*`, `.repolane/*`, and `.agents/*` remain strictly gated.
+
+## Antigravity runtime metadata (`~/.gemini/`)
+
+Repolane applies one broad rule for Antigravity's runtime directory: read-only access under `~/.gemini/` (covering installed
+plugin/global/built-in skills, lazy MCP tool schemas, conversation transcripts, and future runtime folders), plus read/write
+inside the active conversation's own `~/.gemini/antigravity/brain/<id>/` folder. A strict deny-list keeps config and
+credential files (`*config*.json`, `*settings*.json`, `*hooks*.json`, `*oauth*`, `*cred*`, `*token*`, `*auth*`, `*secret*`,
+`.env*`, `*.key`, etc.) blocked from both reads and writes.
+
 ## What is shared
 
 Lanes, worktrees, the registry, `.repolane/registry/rules.yaml`, memory and preferences, the lane commands and the board
@@ -65,10 +115,10 @@ and read its output.
 
 | | With Antigravity |
 |---|---|
-| A tool call nothing objects to | Left to Antigravity's own permission check. What Repolane pre-approves runs without it |
-| A tool Repolane does not know | Judged by every path in its arguments, as if it wrote them, then left to Antigravity's check |
-| Rules | Up front from `AGENTS.md`, and restated by the hook before each model call |
-| The lane's goal, note and findings | Sent by the hook before each model call, and kept out of the chat. There is no automatic brief at the start of a session. At the workspace root, the board shows in the chat once, as if you had typed it |
+| Three-tier decision model | **`auto_approve`**: in-scope lane/workspace `read_file`/`write_file`/`edit_file`, `read_file` on safe `~/.gemini/` runtime metadata and `allow_read:`, read/write in active `brain/<id>/` and root `workspace_dirs:`, and pre-approved read-only lane commands. **`ask`**: non-secret outside-workspace reads (Antigravity's native prompt), search/list tools (`grep_search`/`find`/`list_directory`), and ordinary shell commands. **`deny`**: hard security and repo gates (`.env`/secrets, outside writes, mirrors, cross-lane, hooks/config, credential dirs, unapproved default-branch pushes). Note: `allow_read:` and `~/.gemini/` runtime allowances apply to file tools only, not `run_command` shell commands |
+| A tool Repolane does not know | Only explicit path-typed keys (`path`, `file_path`, `cwd`, `directory`, …) are judged; free-text fields (`prompt`, `message`, `description`, …) and pure metadata/UI/MCP tools pass to Antigravity's own check automatically |
+| Rules | Up front from `AGENTS.md`, and injected by the hook inside a lane only when the lane context or git state changes (deduped per conversation so repeated tool steps send `{}`). At the workspace root, skills-first: `SessionStart` sends no chat bubble, and step 0 gets a single invisible 1-line context (`owner`, `workspace_dirs`) |
+| The lane's goal, note and findings | Sent by the hook inside a lane on the first step and whenever state/spec/rules change, kept out of the chat. At the workspace root, `.agents/skills/` (`lane-resume`, `lane-start`, …) fetch lane state on demand via `lane-status` / `lane-brief` |
 | Past conversations | Antigravity does not file them by folder, so the hook records each one in `.repolane/cache/conversations.jsonl`, with the program that ran it. `lane sessions` and the board list them, and say where each is picked up: `agy --conversation <id>` in the folder it started in, the app's conversation list, or the IDE's agent panel |
 | A `cd` | Refused the same way as in Claude Code, although in `agy` a `cd` does not last between commands |
 

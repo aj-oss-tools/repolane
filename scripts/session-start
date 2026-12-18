@@ -87,8 +87,15 @@ fi
 if [ "${1:-}" = "--worktree" ] || [ -n "$cur" ]; then
   id="$cur"
   if [ -n "$id" ] && [ -f "$(lane_file "$id")" ]; then
-    # an agent with no compaction event gets the lane before every step (guard.py), which stays out of its chat
-    lane_can pre-compact || exit 0
+    # an agent with no compaction event gets the lane via PreInvocation; clear any cached prompt hashes so a resumed
+    # conversation receives a fresh lane brief and state on its next step.
+    if ! lane_can pre-compact; then
+      if [ -z "${LANE_SCREEN:-}" ] && [ "$sid" != "-" ]; then
+        safe_sid=$(printf '%s' "$sid" | tr -c 'A-Za-z0-9_.-' '_' | cut -c1-120)
+        rm -f "$CACHE_DIR/sessions/${safe_sid}.json" 2>/dev/null || true
+      fi
+      exit 0
+    fi
     echo "## lane — session in lane '$id' ($(basename "$scwd"))"; echo
     cat "$(lane_file "$id")"; echo
     echo "Read $MEM_REL/<repo>/MEMORY.md for each repo above, then brief $OWNER in five lines and continue the work."
@@ -117,6 +124,7 @@ for f in "$LANES_DIR"/*.md; do [ -f "$f" ] || continue; id=$(basename "$f" .md)
   done < <(lane_repos "$id")
   echo "$line"
   note=$(sed -n '/^## Resume note/,/^## /{/^## Resume note/d;/^## /d;p;}' "$f" | grep -v '^$' | head -1 | cut -c1-160)
+  case "$note" in "(written by lane-park:"*) note="" ;; esac
   [ -n "$note" ] && echo "    $note"
 done
 echo
@@ -125,14 +133,19 @@ echo
 # An agent that cannot move a session into a lane gets its own instructions: the session stays where it started, and the owner
 # opens a lane in a new one. The text names its commands plainly, with nothing to translate.
 if ! lane_can enter-lane; then
+  WS_DIRS=$(python3 -B "$PRODUCT/scripts/roots.py" workspace-dirs 2>/dev/null || true)
   cat <<TXT
-Commands: lane and the lane-* commands are on PATH; call them by name (e.g. lane-brief <id>).
+Commands: lane and the lane-* commands are on PATH (or ~/.local/bin/lane and ~/.local/bin/lane-* if a non-login shell lacks ~/.local/bin on PATH); call them by name (e.g. lane-brief <id>).
 Workspace data: $DATA (registry, memory, knowledge, mirrors). The rules: $(lane_agent rules-file), here and in every lane folder.
 Dispatcher instructions (the full rules are in $(lane_agent rules-file), under "At the workspace root"):
 - Discuss before deciding: propose ids, repos, branches, deletions, global-config changes and design choices in one
   line with a recommendation, then wait. Run directly only mechanical, reversible, explicitly requested steps.
 - Be a visible operator: every lane command you run and every lane file you change gets one line in your reply.
-- Fresh session: list the active lanes above, one line each, and ask which one or what new work to start.
+- Fresh session: if the request is code work on a managed repo (or open-ended), list the active lanes above, one line each,
+  and ask which one or what new work to start. For non-repo tasks, proceed directly without pausing to list lanes.
+TXT
+  [ -n "$WS_DIRS" ] && printf '%s\n' "- Workspace folders allowed directly at the root (no lane needed): $WS_DIRS (managed repos and lanes/* stay gated)."
+  cat <<TXT
 - This session stays here. To work in a lane, $OWNER starts a new session in its folder: $(lane_agent phrase open_lane lane='<id>').
   New work: lane start <id> <repo>…, then the same.
 - Add a repo to a lane: lane with <id> <repo>. New repo under management: lane add. Old conversations: lane sessions

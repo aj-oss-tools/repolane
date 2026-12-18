@@ -33,6 +33,7 @@ class Capability(enum.Enum):
     RULES_IMPORT = "rules-import"      # its rules file can import REPOLANE.md
     IMPORT_CONVERSATIONS = "import-conversations"   # past conversations are filed by folder, so `lane import` can adopt them
     CONVERSATION_LEDGER = "conversation-ledger"     # conversations are not filed by folder: the hook records which lane each is in
+    ASK_OUTSIDE_READ = "ask-outside-read"           # non-secret outside-workspace reads prompt via `ask` instead of hard `deny`
 
 
 # Event kinds, the words `lane hook` takes. OTHER is an event the guard has nothing to say about.
@@ -70,13 +71,16 @@ class Decision(namedtuple("Decision", "kind text context", defaults=("", None)))
     ENTER text=the folder a session moves to, context=optional note for the person;
     NONE the guard has no objection and nothing to say, context=True when the owner has pre-approved this call."""
     __slots__ = ()
-    DENY, ALLOW, CONTEXT, REFUSE, ENTER, NONE = "deny", "allow", "context", "refuse", "enter", "none"
+    DENY, ASK, ALLOW, CONTEXT, REFUSE, ENTER, NONE = "deny", "ask", "allow", "context", "refuse", "enter", "none"
 
     @classmethod
     def none(cls, pre_approved=None): return cls(cls.NONE, "", pre_approved)
 
     @classmethod
     def deny(cls, why): return cls(cls.DENY, why)
+
+    @classmethod
+    def ask(cls, why): return cls(cls.ASK, why)
 
     @classmethod
     def allow(cls, context=None): return cls(cls.ALLOW, "", context)
@@ -156,6 +160,12 @@ class AgentAdapter(abc.ABC):
     def repo_rules_skip(self, path):
         """One of repo_rules' files that is Repolane's own, not the repo's."""
         return False
+
+    def runtime_path_mode(self, realpath, event):
+        """When the agent's own harness must read or write runtime metadata under $HOME (such as installed skills, MCP schemas,
+        or the active conversation's artifact folder), return 'ro' or 'rw'; else None. Checked only on the resolved realpath
+        and only after secret checks have passed."""
+        return None
 
     def record_session(self, event, lane, cache):
         """A turn started: note which lane this conversation is in, for an agent that does not file them by folder."""
