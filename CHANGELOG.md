@@ -8,6 +8,10 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.14.0] — 2026-12-18
+
 ### Added
 
 - **3-tier guard verdicts (`auto_approve`, `ask`, `deny`) for Antigravity.** Ordinary non-secret reads outside the workspace now return `ask` (triggering Antigravity's native one-click confirmation prompt) instead of a hard `deny`, while secrets, `.env` files, sibling lanes, mirrors, hooks/config, unapproved default-branch pushes, and all outside writes stay hard `deny`.
@@ -903,7 +907,8 @@ paths that get walked every day.
   the board fetches its typefaces from Google Fonts, so "no network calls beyond its own server" was
   false; [`docs/board.md`](docs/board.md) now says so, and how to remove them.
 
-[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/aj-oss-tools/repolane/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/aj-oss-tools/repolane/compare/v0.11.1...v0.12.0
