@@ -8,6 +8,10 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.14.1] — 2026-12-18
+
 ### Fixed
 
 - **Antigravity pass-through tool calls no longer force approval prompts.** `PreToolUse` now returns `{"decision": "allow"}` (deferring to Antigravity's own permission policy) instead of `{"decision": "ask"}` when Repolane has no objection, stopping unnecessary confirmation dialogs on built-in tools like `update_focus`, `update_steps`, `search_web`, `invoke_subagent`, and sandboxed commands while keeping `ask` for non-secret outside-workspace reads and `deny` for all hard boundaries.
@@ -909,7 +913,8 @@ paths that get walked every day.
   the board fetches its typefaces from Google Fonts, so "no network calls beyond its own server" was
   false; [`docs/board.md`](docs/board.md) now says so, and how to remove them.
 
-[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/aj-oss-tools/repolane/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/aj-oss-tools/repolane/compare/v0.12.0...v0.12.1
