@@ -53,7 +53,7 @@ def _post_tool(data):
 
 class ClaudeAdapter(AgentAdapter):
     name = "claude"
-    capabilities = frozenset(Capability) - {Capability.CONVERSATION_LEDGER}
+    capabilities = frozenset(Capability) - {Capability.CONVERSATION_LEDGER, Capability.ASK_OUTSIDE_READ}
     rules_file = "CLAUDE.md"
     config_dir = ".claude"
     label = "Claude"
