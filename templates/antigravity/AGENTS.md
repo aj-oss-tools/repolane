@@ -1,8 +1,7 @@
 # Repolane workspace
 
 A Repolane workspace: the owner's engineering work across their repos. Repolane writes this file and `.agents/hooks.json`
-here and in every lane and worktree. Before each step its hook says where you are, who the owner is, the lane's goal and
-state, and the rules there.
+here and in every lane and worktree. Its hook supplies the lane's goal and live git state when a session starts or state changes.
 
 ## Where things are
 - `lanes/<id>/<repo>/`: worktrees, where all the work happens. A lane is one piece of work across its repos.
@@ -10,7 +9,7 @@ state, and the rules there.
 - `.repolane/repos/<repo>/`: mirrors on the default branch, read-only. Never edit or switch branches there.
 - `.repolane/knowledge/preferences.md`: read it before writing code. `.repolane/memory/`: memory.
 - `.repolane/env.sh`: shared build settings; `source` it from the workspace root before a build that needs them.
-- The lane commands: `lane <command>` and their long names (`lane-brief`, …), on PATH.
+- The lane commands: `lane <command>` and their long names (`lane-brief`, …), on PATH (or `~/.local/bin/lane` if a non-login shell lacks `~/.local/bin` on PATH).
 
 ## How to work
 1. Discuss before deciding. Do directly only what is mechanical, reversible and asked for. Propose anything that needs
@@ -35,7 +34,9 @@ Tell the owner in one plain sentence what was blocked and why, and offer the all
 Do not try another way to do the same thing (no other tool, command or path); if the route is not enough, ask the owner.
 
 ## At the workspace root
-First, name the lanes, offer to continue one, start one or stay read-only, recommend one, and wait.
+When the request is code work on a managed repo (or open-ended), first name the lanes, offer to continue one, start one or
+stay read-only, recommend one, and wait. For non-repo tasks or folders listed under `workspace_dirs` in `.repolane/config.yml`,
+work directly without pausing to list lanes.
 A lane's files are out of reach from here; `lane-brief <id>` and `lane-status` read them. Merging two lanes
 (`lane merge … --run`) runs only from here. `lane done <id>` refuses while something is dirty or unpushed: report why,
 and do not force it.

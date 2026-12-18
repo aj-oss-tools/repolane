@@ -77,7 +77,11 @@ PRODUCT, AD = R.product, R.ad
 # A workspace that opted in to another agent holds both agents' files, and a session of either must not reach the other's.
 _CONFIGURED = _agents.configured(R.config) if R.workspace else ""
 AGENTS = [AGENT] + [_agents.get(n) for n in {_agents.DEFAULT, _CONFIGURED} if n and n != AGENT.name and (n == _CONFIGURED or AGENT.name != _agents.DEFAULT)]
-HOME = os.path.expanduser("~")
+HOME = os.path.realpath(os.path.expanduser("~"))
+_CASE_INSENSITIVE = sys.platform == "darwin"
+def _path_under(p, base):
+    if _CASE_INSENSITIVE: p, base = p.lower(), base.lower()
+    return p == base or p.startswith(base + "/")
 
 
 def _owner():
@@ -106,6 +110,8 @@ def deny(event, reason):
     # the refusals are written in a clone's words; a workspace's are its own paths and commands (roots.Roots.words). They name no
     # agent: what only one agent has (a tool, a command) comes from AGENT.phrase where the text is written.
     answer(event, Decision.deny(R.words(reason)))
+def ask(event, reason):
+    answer(event, Decision.ask(R.words(reason)))
 def allow(event, extra=None): answer(event, Decision.allow(extra))
 def context(event, text): answer(event, Decision.add_context(text))
 P = AGENT.phrase
@@ -174,34 +180,40 @@ SESS_DIR = f"{CACHE}/sessions"
 def sess_file(sid):
     """The per-session cache file. The id comes from the payload, so it cannot be allowed to carry a path."""
     return f"{SESS_DIR}/{re.sub(r'[^A-Za-z0-9_.-]', '_', str(sid or 'nosid'))[:120]}.json"
+def sess_key(ev):
+    """Per-conversation state key: prefer conversationId over rootConversationId so subagents never starve on parent state."""
+    if ev is None: return "nosid"
+    cid = (ev.extra or {}).get("conversationId")
+    return cid if isinstance(cid, str) and cid else (ev.session_id or "nosid")
 def sess_state(sid):
     os.makedirs(SESS_DIR, exist_ok=True); p = sess_file(sid)
     try: return json.load(open(p)), p
     except Exception: return {"mem": [], "rules": []}, p
 def sess_save(st, p):
-    try: json.dump(st, open(p, "w"))
+    try:
+        tmp = f"{p}.tmp.{os.getpid()}"
+        with open(tmp, "w") as fh: json.dump(st, fh)
+        os.replace(tmp, p)
     except Exception: pass
 def read(path, limit=6000):
     try: s = open(path).read()
     except Exception: return ""
     return s if len(s) <= limit else s[:limit] + f"\n… [{len(s)-limit} more chars — open {os.path.relpath(path, AD)} if needed]"
 def memory_brief(lane):
-    """Cross-repo index + every lane repo's index. Indexes only; Claude opens files it needs."""
-    parts = ["MEMORY for this session (indexes; open a linked file when it is relevant):",
-             f"## preferences — {KNOWLEDGE}/preferences.md", read(f"{KNOWLEDGE}/preferences.md", 3000).strip() or "(empty)"]
-    # knowledge/shared/ (lane rules pull's knowledge.d/, docs/extending.md) is written but was
-    # never read by anything -- it landed on disk and stayed invisible unless someone wired a
-    # pointer to it by hand. Team knowledge is the same "applies to every session, forever" shape
-    # as knowledge/preferences.md, so it's read the same automatic way, one section per file
-    # (not concatenated) so each file's own name stays visible.
+    """Cross-repo index + every lane repo's index (non-empty only). Indexes only; the model opens files it needs."""
+    parts = []
+    def add_section(title, path, limit=3000):
+        txt = read(path, limit).strip()
+        if txt: parts.extend([f"## {title} — {path}", txt])
+    add_section("preferences", f"{KNOWLEDGE}/preferences.md")
+    # knowledge/shared/ (lane rules pull's knowledge.d/, docs/extending.md) applies to every session like preferences.md.
     shared_dir = f"{KNOWLEDGE}/shared"
     if os.path.isdir(shared_dir):
         for f in sorted(os.listdir(shared_dir)):
-            if f.endswith(".md"):
-                parts += [f"## shared: {f} — {shared_dir}/{f}", read(f"{shared_dir}/{f}", 3000).strip() or "(empty)"]
-    parts += [f"## cross-repo — {MEMORY}/MEMORY.md", read(f"{MEMORY}/MEMORY.md", 3000).strip()]
+            if f.endswith(".md"): add_section(f"shared: {f}", f"{shared_dir}/{f}")
+    add_section("cross-repo", f"{MEMORY}/MEMORY.md")
     for r in lane_repo_dirs(lane):
-        parts += [f"## {r} — {MEMORY}/{r}/MEMORY.md", read(f"{MEMORY}/{r}/MEMORY.md", 3000).strip() or "(empty)"]
+        add_section(r, f"{MEMORY}/{r}/MEMORY.md")
     refs = lane_refs(lane)
     if refs:
         parts.append("## references attached to this lane (read-only unless marked rw) — under lanes/%s/refs/:" % lane)
@@ -209,17 +221,28 @@ def memory_brief(lane):
         for m in re.finditer(r"^  - path: (.+)\n((?:    .*\n?)*)", head, re.M):
             d = dict(re.findall(r"    (\w+): (.*)", m.group(2)))
             parts.append(f"  - {d.get('name', os.path.basename(m.group(1)))}  [{d.get('mode','read')}]  {m.group(1)}" + (f"  — {d['note']}" if d.get("note") else ""))
-    parts.append(SCOPES)
-    parts.append("TO SAVE A MEMORY: never write the file yourself. `lane-memory draft <slug> \"<draft>\"` "
-                 "(or `-` and a heredoc), ASK __OWNER__ which scope (recommend one), then `lane-memory file <slug> lane|repo <repo>|cross|pref`. "
-                 "The index line is written for you. Findings of this lane are in its spec under ## Findings.")
+    if not parts:
+        return "MEMORY: none yet (use `lane-memory` to save; never write memory files directly)."
+    parts.insert(0, "MEMORY for this session (indexes; open a linked file when relevant):")
+    parts.append("Save memory via `lane-memory` (draft -> ask __OWNER__ for scope -> file), never by writing files directly.")
     return "\n".join(parts)
 def rules_brief(lane, repo):
     """The repo's own instructions file in full plus a list of its rules files, injected the first time a session touches it."""
     root = f"{LANES}/{lane}/{repo}"; out = [f"RULES for {repo} (first touch in this session — they apply to every edit under lanes/{lane}/{repo}/):"]
     files, rd = AGENT.repo_rules(root)
+    seen_rp, seen_text = set(), set()
     for cm in files:
-        if os.path.exists(cm) and not AGENT.repo_rules_skip(cm): out += [f"## {os.path.relpath(cm, AD)}", read(cm, 8000).strip()]
+        if not os.path.exists(cm) or AGENT.repo_rules_skip(cm): continue
+        rp = os.path.realpath(cm)
+        if rp in seen_rp: continue
+        seen_rp.add(rp)
+        txt = read(cm, 8000).strip()
+        if not txt or txt in seen_text: continue
+        # Skip a CLAUDE.md that only @-imports AGENTS.md (already read above)
+        if os.path.basename(cm) == "CLAUDE.md" and seen_text and all(l.strip() in ("", "@AGENTS.md") for l in txt.splitlines()):
+            continue
+        seen_text.add(txt)
+        out += [f"## {os.path.relpath(cm, AD)}", txt]
     if os.path.isdir(rd):
         out.append(f"## {os.path.relpath(rd, AD)}/ — read the ones that match the files you touch:")
         for f in sorted(os.listdir(rd)):
@@ -1753,18 +1776,19 @@ def ref_hint(a, cur):
                     f"lanes/{cur}/refs/{os.path.basename(r)}/{rel}.")
     return ""
 
-CRED_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config", ".claude", ".cursor", ".netrc", ".npmrc", ".pypirc",
-             ".git-credentials", ".gitconfig", ".password-store", "Library/Keychains") + tuple(d for a in AGENTS for d in a.cred_dirs)
+CRED_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config", ".claude", ".claude.json", ".cursor",
+             ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".gitconfig", ".password-store", "Library/Keychains",
+             ".zsh_history", ".bash_history", ".sh_history", ".zshrc", ".zshenv", ".bashrc", ".bash_profile") + tuple(d for a in AGENTS for d in a.cred_dirs)
 SYSTEM_DIRS = ("/etc", "/proc", "/sys", "/dev", "/boot", "/root", "/System", "/private/etc", "/var/root")
 def ref_add_refusal(raw, base):
     """Why `lane-ref add <raw>` is refused, or None. A reference is read by every session of the lane, so it may not be
     the home directory, an ancestor of it or of the plane, a system directory, a credential directory or a secret file."""
     rp = os.path.realpath(abs_of(raw, base))
-    if rp == "/" or HOME == rp or HOME.startswith(rp + "/") or any(r.startswith(rp + "/") or rp == r for r in (AD, PRODUCT)):
+    if rp == "/" or _path_under(HOME, rp) or any(_path_under(r, rp) for r in (AD, PRODUCT)):
         return "that folder holds the home directory or the control plane itself"
-    if any(rp == d or rp.startswith(d + "/") for d in SYSTEM_DIRS):
+    if any(_path_under(rp, d) for d in SYSTEM_DIRS):
         return "that is a system directory"
-    if any(rp == f"{HOME}/{d}" or rp.startswith(f"{HOME}/{d}/") for d in CRED_DIRS):
+    if any(_path_under(rp, f"{HOME}/{d}") for d in CRED_DIRS):
         return "that is where credentials and tool configuration live"
     if is_secret(rp, base): return "that is a secret file"
     return None
@@ -1792,8 +1816,9 @@ def plane_target(rp):
     return None
 
 def _agent_key_file(rp):
-    """.repolane/config.yml says which agent a workspace wires, once one has opted in or the session is that agent's."""
-    return bool(R.workspace and rp == os.path.realpath(R.config) and (_CONFIGURED or len(AGENTS) > 1))
+    """.repolane/config.yml (or registry/config.yml) says which agent a workspace wires, and optional allow_read paths."""
+    if rp != os.path.realpath(R.config): return False
+    return bool((R.workspace and (_CONFIGURED or len(AGENTS) > 1)) or R.allow_read())
 def session_config_msg(rp):
     if any(a.is_session_config(rp) for a in AGENTS) or _agent_key_file(rp):
         return ("Editing this file is blocked because it is the session's own permission and hook configuration, and changing it "
@@ -1912,13 +1937,29 @@ CONTROL_PLANE_MSG = ("Running `{what}` from inside a lane is blocked because it 
 OTHER_LANE_MSG = ("Running `{what}` on lane '{target}' is blocked because this session is in '{cur}', and lifecycle commands act only on "
                   "the session's own lane. Ask __OWNER__ to run it from the dispatcher at the control plane root.")
 
+_USER_BIN_DIRS = (".local/bin", "bin", ".cargo/bin", "go/bin")
+def _is_user_bin_cmd(a):
+    """Is `a` an executable invoked directly from a standard user tool bin dir under $HOME (e.g. ~/.local/bin/lane)?
+    Only used for argv[0] (`kind == 'cmd'`), never for arguments or write targets."""
+    if not a: return False
+    lb = os.environ.get("LANE_BIN") or ""
+    if lb and os.path.dirname(a) == os.path.normpath(os.path.expanduser(lb)):
+        return True
+    return any(_path_under(os.path.dirname(a), f"{HOME}/{d}") for d in _USER_BIN_DIRS)
+
 def plane_script(w0, base):
-    """Is this command word a script of THIS plane (scripts/ or bin/)? A bare name counts only if the plane really has it; a path
-    counts only if it leads there from `base`. `scripts/lane-evil` in a repo that has its own scripts/ is just another program."""
+    """Is this command word a script of THIS plane (scripts/, bin/, or installed LANE_BIN / ~/.local/bin)? A bare name counts
+    only if the plane really has it; a path counts only if it leads there from `base`. `scripts/lane-evil` in a repo is not."""
     if not w0: return False
     if "/" not in w0: return bool(re.fullmatch(r"lane-[\w-]+", w0)) and (os.path.isfile(f"{PRODUCT}/scripts/{w0}") or os.path.lexists(f"{PRODUCT}/bin/{w0}"))
     p = os.path.normpath(w0 if os.path.isabs(w0) else os.path.join(base, w0))
-    return os.path.dirname(p) in (f"{PRODUCT}/scripts", f"{PRODUCT}/bin") and os.path.lexists(p)
+    b = os.path.basename(p)
+    if os.path.dirname(p) in (f"{PRODUCT}/scripts", f"{PRODUCT}/bin") and os.path.lexists(p): return True
+    lb = os.environ.get("LANE_BIN") or ""
+    bin_dirs = {f"{HOME}/.local/bin"} | ({os.path.normpath(os.path.expanduser(lb))} if lb else set())
+    return (os.path.dirname(p) in bin_dirs and os.path.lexists(p)
+            and bool(re.fullmatch(r"lane-[\w-]+", b))
+            and (os.path.isfile(f"{PRODUCT}/scripts/{b}") or os.path.lexists(f"{PRODUCT}/bin/{b}")))
 def ours_word(w0, base):
     """One of OUR lane-* scripts, as opposed to lane-run / lane-gh (which carry someone else's command)."""
     return bool(re.fullmatch(r"(\S*/)?lane-[\w-]+", w0)) and not re.fullmatch(r"(\S*/)?lane-(run|gh)", w0) and plane_script(w0, base)
@@ -2393,17 +2434,29 @@ def collect_vars(stmts):
         for _x in _names:
             if _ASSIGN.match(_x) and len(VARS) < 64: VARS[_x.split("=", 1)[0].rstrip("+")] = _x.split("=", 1)[1]
 
+def _path_pre_approved(rp, tool):
+    if cur and rp == os.path.realpath(f"{LANES_DIR}/{cur}.md"): return tool.kind in (Kind.READ, Kind.WRITE)
+    if tool.kind is Kind.READ and skill_of(rp) and (not cur or not rp.startswith(LANES + "/") or rp.startswith(f"{LANES}/{cur}/")): return True
+    rmode = AGENT.runtime_path_mode(rp, payload)
+    if rmode == "rw" and tool.kind in (Kind.READ, Kind.WRITE): return True
+    if rmode == "ro" and tool.kind is Kind.READ: return True
+    if tool.kind is Kind.READ and any(_path_under(rp, ar) for ar in R.allow_read()): return True
+    if not cur and tool.kind in (Kind.READ, Kind.WRITE):
+        for wd in R.workspace_dirs():
+            wbase = os.path.realpath(f"{AD}/{wd}")
+            if _path_under(rp, wbase): return True
+    return tool.kind is Kind.READ and any(rp.startswith(os.path.realpath(d) + "/") for d in (MEMORY, KNOWLEDGE, f"{CACHE}/memory-inbox"))
+
 def pre_approved(tool, stmts, ours):
     """What the agent's own settings would pre-approve, for an agent where only the guard can: the read-only lane commands, the
     lane's own file, and reading memory and the inbox. Everything that gets here has already passed every rule above."""
     if not AGENT.pre_approved: return False
+    if tool.name == "run_workflow": return False
     if tool.kind is Kind.SHELL:
         return ours and all(any((" ".join([os.path.basename(st.words[0])] + st.words[1:]) + " ").startswith(c + " ") for c in AGENT.pre_approved) for st in stmts)
-    rp = os.path.realpath(abs_of(tool.file, cwd)) if tool.file else ""
-    if not rp: return False
-    if cur and rp == os.path.realpath(f"{LANES_DIR}/{cur}.md"): return tool.kind in (Kind.READ, Kind.WRITE)
-    if tool.kind is Kind.READ and skill_of(rp) and (not cur or not rp.startswith(LANES + "/") or rp.startswith(f"{LANES}/{cur}/")): return True
-    return tool.kind is Kind.READ and any(rp.startswith(os.path.realpath(d) + "/") for d in (MEMORY, KNOWLEDGE, f"{CACHE}/memory-inbox"))
+    paths = tool.paths or ((tool.file,) if tool.file else ())
+    if not paths: return False
+    return all(_path_pre_approved(os.path.realpath(abs_of(fp, cwd)), tool) for fp in paths)
 
 if event == PRE_TOOL:
     tool = payload.tool
@@ -2439,27 +2492,32 @@ if event == PRE_TOOL:
     # `allow` and exit, which would put the files they cover out of a project rule's reach.
     enforce_rules(event, tool, _segs, cwd)
     if tool.kind is Kind.WRITE:
-        fp0 = tool.file
-        rp0 = os.path.realpath(abs_of(fp0, cwd)) if fp0 else ""
-        msg = skill_file_msg(rp0) if rp0 else None
-        if msg: deny(event, msg)
-        msg = session_config_msg(rp0) if rp0 else None
-        if msg and (cur or rp0.startswith(LANES + "/") or AGENT.protects_config_at_root or _agent_key_file(rp0)): deny(event, msg)
-        kind = plane_target(rp0) if rp0 else None
-        if kind in ("memory", "knowledge"):
-            # Creating a memory always goes through lane-memory, so the scope is __OWNER__'s choice.
-            # Editing one that already exists is allowed from the dispatcher session only: its scope
-            # is already settled, and the owner is in the conversation. Worktree sessions are always refused.
-            at_root = os.path.realpath(cwd) == os.path.realpath(AD)
-            if cur or not at_root or not os.path.exists(rp0):
-                deny(event, MEMORY_GATE if not os.path.exists(rp0) or cur else
-                     "Editing this memory from here is blocked because an existing memory is edited only from a dispatcher session at "
-                     "the control plane root. Ask __OWNER__ to edit it there, or draft a new one with lane-memory.")
-        if kind == "lane":
-            wid = os.path.basename(rp0)[:-3]
-            if cur and wid != cur: deny(event, f"Editing lane '{wid}''s file is blocked because this session is in '{cur}', and a session edits "
-                                               f"only its own lane's file. Ask __OWNER__ to change '{wid}' from the dispatcher at the control plane root.")
-        if kind == "plane" and cur: deny(event, PLANE_GATE.format(what=os.path.relpath(rp0, AD)))
+        for fp0 in (tool.paths or ((tool.file,) if tool.file else ())):
+            rp0 = os.path.realpath(abs_of(fp0, cwd)) if fp0 else ""
+            if not rp0: continue
+            msg = skill_file_msg(rp0)
+            if msg: deny(event, msg)
+            msg = session_config_msg(rp0)
+            if msg and (cur or rp0.startswith(LANES + "/") or AGENT.protects_config_at_root or _agent_key_file(rp0)): deny(event, msg)
+            if cur and re.search(r"(?:^|/)\.git/(?:config$|hooks(?:/|$)|info/attributes$)", rp0):
+                deny(event, "Editing a repository's .git/config or .git/hooks is blocked because they decide what git runs, and aliases, hooksPath "
+                            "and hooks are how a push to a protected branch gets renamed past the guard. Leave them as they are; give a one-off "
+                            "setting with `git -c` or an environment variable.")
+            kind = plane_target(rp0)
+            if kind in ("memory", "knowledge"):
+                # Creating a memory always goes through lane-memory, so the scope is __OWNER__'s choice.
+                # Editing one that already exists is allowed from the dispatcher session only: its scope
+                # is already settled, and the owner is in the conversation. Worktree sessions are always refused.
+                at_root = os.path.realpath(cwd) == os.path.realpath(AD)
+                if cur or not at_root or not os.path.exists(rp0):
+                    deny(event, MEMORY_GATE if not os.path.exists(rp0) or cur else
+                         "Editing this memory from here is blocked because an existing memory is edited only from a dispatcher session at "
+                         "the control plane root. Ask __OWNER__ to edit it there, or draft a new one with lane-memory.")
+            if kind == "lane":
+                wid = os.path.basename(rp0)[:-3]
+                if cur and wid != cur: deny(event, f"Editing lane '{wid}''s file is blocked because this session is in '{cur}', and a session edits "
+                                                   f"only its own lane's file. Ask __OWNER__ to change '{wid}' from the dispatcher at the control plane root.")
+            if kind == "plane" and cur: deny(event, PLANE_GATE.format(what=os.path.relpath(rp0, AD)))
     if tool.kind is Kind.SHELL:
         # Lane lifecycle commands act on a lane by id; from inside a lane the only id that is yours is your own.
         for name, w, j in lane_cmds(stmts):
@@ -2541,10 +2599,45 @@ if event == PRE_TOOL:
                 if (b == "lane-merge" or (b == "lane" and i == ci and st.words[i + 1:i + 2] == ["merge"])) and "--run" in st.words:
                     deny(event, f"Running a merge from inside lane {cur} is blocked because it moves and removes worktrees, this one included. "
                                 f"Preview it here with lane-merge-plan <a> <b> [options], and run the merge from the control plane root.")
+    pending_ask = []
     def judge_path(tp):
         """One path handed to a file tool: outside the plane, another lane's, a reference, a frozen copy."""
         a = outside_ad(tp, cwd)
-        if a: deny(event, OUTSIDE_MSG.format(what=a) + ref_hint(a, cur))
+        if a:
+            ap = abs_of(tp, cwd)
+            rp = os.path.realpath(ap)
+            # An outside symlink pointing back into AD (another lane or a mirror) stays subject to AD gates, never ask.
+            if _path_under(rp, AD):
+                if rp.startswith(REPOS + "/") and (tool.kind is not Kind.READ or cur):
+                    deny(event, f"Using {REPOS}/ from here is blocked because it is the read-only mirror. Work in the lane's worktree under "
+                                f"lanes/ (scripts/lane-start or lane-resume makes it).")
+                t_lane = lane_of(rp)
+                if t_lane and t_lane != cur:
+                    deny(event, OTHER_LANE_FILE.format(target=t_lane, cur=cur) if cur else REACH_MSG.format(lane=t_lane))
+            rmode = AGENT.runtime_path_mode(rp, payload)
+            if rmode == "rw" or (rmode == "ro" and tool.kind in (Kind.READ, Kind.LIST, Kind.SEARCH)):
+                return
+            if rmode == "ro":
+                deny(event, f"Writing to {a} is blocked because that runtime metadata path is read-only from a session.")
+            # Hard boundaries that never downgrade to allow_read or ask:
+            is_hard = (
+                _path_under(HOME, rp)
+                or (_OTHER_HOME.match(rp + "/") and not _path_under(rp, HOME))
+                or any(_path_under(rp, f"{HOME}/{d}") for d in CRED_DIRS)
+                or any(_path_under(rp, d) for d in SYSTEM_DIRS)
+                or in_old(tp) or in_old(rp)
+                or (_path_under(ap, AD) and not _path_under(rp, AD))   # symlink inside workspace escaping outside
+            )
+            if not is_hard and tool.kind in (Kind.READ, Kind.LIST, Kind.SEARCH) and tool.name != "run_workflow":
+                if any(_path_under(rp, ar) for ar in R.allow_read()):
+                    return
+                if AGENT.has(Capability.ASK_OUTSIDE_READ):
+                    pending_ask.append(
+                        f"Outside-workspace read of {a} — allow once, or add it to `allow_read:` in registry/config.yml"
+                        + (f" (or attach with `lane-ref {cur} add <path> \"why\"`)." if cur else ".") + ref_hint(a, cur)
+                    )
+                    return
+            deny(event, OUTSIDE_MSG.format(what=a) + ref_hint(a, cur))
         if not cur:
             lane_t = lane_of(abs_of(tp, cwd))
             if lane_t: deny(event, REACH_MSG.format(lane=lane_t))
@@ -2576,11 +2669,25 @@ if event == PRE_TOOL:
             for form in expand_braces(gl):
                 for piece in form.split():
                     (excl if piece.startswith("!") else incl).append(piece[1:] if piece.startswith("!") else piece)
-            if os.path.isdir(gdir) and (gdir == AD or gdir.startswith(AD + "/")) and not cannot_match_secret(incl, bool(tool.filetype)):
-                bad = uncovered(secrets_under(os.path.realpath(gdir)), excl, incl, [], restricted=False)
+            real_gdir = os.path.realpath(gdir)
+            if os.path.isdir(real_gdir) and not cannot_match_secret(incl, bool(tool.filetype)):
+                bad = uncovered(secrets_under(real_gdir), excl, incl, [], restricted=False)
                 if bad:
                     deny(event, secret_msg(f"Searching {gdir}", why=f"it would return lines from {_names(sorted(bad))}, and {SECRET_WHY}",
                                            instead="Leave them out with the glob \"!.env*\" (or a glob like \"*.py\", or a file type), or search a subfolder."))
+                # Inside an agent's runtime directory: also block directory-wide search if it would reach denied config/cred files.
+                if AGENT.runtime_path_mode(real_gdir, payload) is not None:
+                    seen_n = 0
+                    for r_dir, _ds, fs in os.walk(real_gdir):
+                        for fn in fs:
+                            seen_n += 1
+                            fp_c = os.path.join(r_dir, fn)
+                            if AGENT.runtime_path_mode(os.path.realpath(fp_c), payload) is None:
+                                deny(event, secret_msg(f"Searching {gdir}", why=f"it would return lines from {fn} (denied runtime config/credential file)"))
+                            if seen_n >= 500: break
+                        if seen_n >= 500: break
+        if pending_ask:
+            ask(event, pending_ask[0])
     if tool.kind is Kind.SHELL and cur and not OURS:
         refs_ro = [(r, ref_name(cur, r)) for r, mode in lane_refs(cur) if mode != "rw"]
         if refs_ro:
@@ -2640,7 +2747,7 @@ if event == PRE_TOOL:
                         lane_t = _lane_id(r)
                         if lane_t and lane_t != cur:
                             deny(event, REACH_MSG.format(lane=lane_t) if not cur else STAY_MSG.format(cur=cur))
-                        o = outside_of(a, resolve=kind != "cmd", real=None if kind == "cmd" else r)
+                        o = None if (kind == "cmd" and _is_user_bin_cmd(a)) else outside_of(a, resolve=kind != "cmd", real=None if kind == "cmd" else r)
                         if o: deny(event, OUTSIDE_MSG.format(what=o) + ref_hint(o, cur))
                         if a == REPOS or a.startswith(REPOS + "/"): in_mirror = True
                     if base == REPOS or base.startswith(REPOS + "/"): in_mirror = True
@@ -2764,26 +2871,28 @@ if event == PRE_TOOL:
         repo = m.group(1) if m and os.path.exists(f"{LANES}/{cur}/{m.group(1)}/.git") else None
         if repo:
             # last, so that a first touch of a repo can never answer before every refusal above has had its say
-            st, sp = sess_state(payload.session_id)
+            st, sp = sess_state(sess_key(payload))
             if repo not in st["rules"]:
                 st["rules"].append(repo); sess_save(st, sp)
                 if AGENT.has(Capability.TOOL_CONTEXT): context(event, rules_brief(cur, repo))
     if tool.kind in (Kind.WRITE, Kind.READ):
-        fp = tool.file
-        rp = os.path.realpath(fp) if fp else ""
-        if rp.startswith(REPOS + "/") and (tool.kind is not Kind.READ or cur):
-            deny(event, f"Using {REPOS}/ from here is blocked because it is the read-only mirror. Work in the lane's worktree under "
-                        f"lanes/ (scripts/lane-start or lane-resume makes it).")
-        target = lane_of(rp)
-        if cur and target and target != cur:
-            deny(event, OTHER_LANE_FILE.format(target=target, cur=cur))
-        if cur and target == cur:
-            repo = repo_of(rp, cur); extra = None
+        rps = [os.path.realpath(abs_of(fp, cwd)) for fp in (tool.paths or ((tool.file,) if tool.file else ())) if fp]
+        for rp in rps:
+            if rp.startswith(REPOS + "/") and (tool.kind is not Kind.READ or cur):
+                deny(event, f"Using {REPOS}/ from here is blocked because it is the read-only mirror. Work in the lane's worktree under "
+                            f"lanes/ (scripts/lane-start or lane-resume makes it).")
+            target = lane_of(rp)
+            if cur and target and target != cur:
+                deny(event, OTHER_LANE_FILE.format(target=target, cur=cur))
+        if cur and rps and tool.name != "run_workflow" and all(lane_of(rp) == cur for rp in rps):
+            extra = None
             here = repo_of(cwd, cur)  # the repo the session stands in loads its own instructions natively
-            if repo and repo != here:
-                st, sp = sess_state(payload.session_id)
-                if repo not in st["rules"]:
-                    st["rules"].append(repo); sess_save(st, sp); extra = rules_brief(cur, repo)
+            for rp in rps:
+                repo = repo_of(rp, cur)
+                if repo and repo != here:
+                    st, sp = sess_state(sess_key(payload))
+                    if repo not in st["rules"]:
+                        st["rules"].append(repo); sess_save(st, sp); extra = (extra + "\n\n" if extra else "") + rules_brief(cur, repo)
             allow(event, extra)
     if tool.kind in (Kind.LIST, Kind.SEARCH) and cur:
         target = lane_of(abs_of(tool.root, cwd)) if tool.root else None
@@ -2833,15 +2942,7 @@ if event == PROMPT:
     _once = AGENT.has(Capability.PRE_COMPACT)
     if cur:
         rel = os.path.relpath(os.path.realpath(cwd), AD)
-        st, sp = sess_state(payload.session_id); pre = ""
-        if cur not in st["mem"] or not _once:
-            if cur not in st["mem"]: st["mem"].append(cur); sess_save(st, sp)
-            pre = memory_brief(cur) + "\n\n"
-        if not _once:
-            spec = re.split(r"^## Log\b", read(f"{LANES_DIR}/{cur}.md", 8000), maxsplit=1, flags=re.M)[0].strip()   # the log is not worth repeating each step
-            pre = (keep_rules(cur, cwd, "", every_step=True).rstrip() + "\n" + spec + "\n"
-                   f"Lane commands (lane-brief, lane-park, lane-memory, …) are on PATH: call them by name. Park with lane-park {cur} \"<note>\" before they switch away.\n\n"
-                   + "".join(rules_brief(cur, r) + "\n\n" for r in st["rules"]) + pre)
+        st, sp = sess_state(sess_key(payload))
         repos_here = lane_repo_dirs(cur)
         at_root = os.path.realpath(cwd) == os.path.realpath(f"{LANES}/{cur}")
         how = ""
@@ -2859,13 +2960,53 @@ if event == PROMPT:
                    f"  run anything in a repo:  lane-run <repo> <cmd…>   ·   GitHub: lane-gh <repo> <args…>\n"
                    f"  do NOT cd into a repo — you never need to, and the hook refuses it\n"
                    f"  " + P("no_hop"))
-        spec = f"{LANES_DIR}/{cur}.md" if R.workspace else f"registry/lanes/{cur}.md"
-        context(event, pre + f"STATE of lane {cur} (every repo in it; * = where you are: {rel}). Report state only in this form:\n"
-                       + state_block(cur, cwd) + R.words(how) +
-                       R.words(f"\nSpec: {spec}. Never mention repos/ or the old checkouts."))
+        spec_path = f"{LANES_DIR}/{cur}.md" if R.workspace else f"registry/lanes/{cur}.md"
+        if _once:
+            pre = ""
+            if cur not in st["mem"]:
+                st["mem"].append(cur); sess_save(st, sp)
+                pre = memory_brief(cur) + "\n\n"
+            context(event, pre + f"STATE of lane {cur} (every repo in it; * = where you are: {rel}). Report state only in this form:\n"
+                           + state_block(cur, cwd) + R.words(how) +
+                           R.words(f"\nSpec: {spec_path}. Never mention repos/ or the old checkouts."))
+        # Non-PreCompact agents (Antigravity): split into independent cached pieces so a file edit sends only the tiny
+        # STATE delta instead of re-injecting the full spec, multi-repo boilerplate, memory, and repo rules on every step.
+        import hashlib
+        def _h(s): return hashlib.sha256(s.encode("utf-8", "replace")).hexdigest()
+        parts, dirty = [], False
+        spec_body = re.split(r"^## Log\b", read(f"{LANES_DIR}/{cur}.md", 8000), maxsplit=1, flags=re.M)[0].strip()
+        has_our_rules = bool(AGENT.rules_file and os.path.isfile(f"{cwd}/{AGENT.rules_file}") and AGENT.repo_rules_skip(f"{cwd}/{AGENT.rules_file}"))
+        head = (f"[lane] Lane '{cur}' ({rel}). Lane commands (lane-brief, lane-park, lane-memory, …) are on PATH; "
+                f"park with lane-park {cur} \"<note>\" before switching away."
+                if has_our_rules else keep_rules(cur, cwd, "", every_step=True).rstrip())
+        brief = head + "\n" + spec_body + R.words(how) + "\n\n" + memory_brief(cur)
+        bh = _h(brief)
+        if st.get("brief_hash") != bh:
+            parts.append(brief); st["brief_hash"] = bh; dirty = True
+        sent_rules = st.setdefault("sent_rules", [])
+        for r in st.get("rules", []):
+            if r not in sent_rules:
+                parts.append(rules_brief(cur, r)); sent_rules.append(r); dirty = True
+        state_msg = (f"STATE of lane {cur} (every repo in it; * = where you are: {rel}). Report state only in this form:\n"
+                     + state_block(cur, cwd) +
+                     R.words(f"\nSpec: {spec_path}. Never mention repos/ or the old checkouts."))
+        sh = _h(state_msg)
+        if st.get("state_hash") != sh:
+            parts.append(state_msg); st["state_hash"] = sh; dirty = True
+        if not parts:
+            answer(event, Decision.none())
+        if dirty: sess_save(st, sp)
+        context(event, "\n\n".join(parts))
     if os.path.realpath(cwd) == os.path.realpath(AD):
-        context(event, f"[lane] at the dispatcher root, no lane entered. If this request is code work on a repo, {P('offer_lane')}; do not edit "
-                       f"code from here." + ("" if _once else f" And {ON_REFUSAL}."))
+        if _once:
+            context(event, f"[lane] at the dispatcher root, no lane entered. If this request is code work on a repo, {P('offer_lane')}; do not edit "
+                           f"code from here.")
+        st, sp = sess_state(sess_key(payload))
+        if not st.get("root_sent"):
+            wds = R.workspace_dirs()
+            wd_note = f" · workspace_dirs: {', '.join(wds)} (no lane needed)" if wds else ""
+            st["root_sent"] = True; sess_save(st, sp)
+            context(event, f"[lane] Workspace root · owner: __OWNER__{wd_note}. Skills in {AGENT.skills_dir or '.agents/skills'}/ handle lanes (use ~/.local/bin/lane* if not on PATH).")
     answer(event, Decision.none())
 
 # --------------------------------------------------------------- PreCompact: keep the spec

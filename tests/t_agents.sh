@@ -18,7 +18,7 @@ except KeyError: print("KeyError")')"
 assert_eq "an adapter missing a method cannot be built" TypeError "$(py 'class X(AgentAdapter): pass
 try: X()
 except TypeError: print("TypeError")')"
-assert_eq "it has every capability but the ledger" "$(py 'print(len(Capability) - 1)')" "$(py 'print(len(a.capabilities))')"
+assert_eq "it has every capability but the ledger and ask-outside-read" "$(py 'print(len(Capability) - 2)')" "$(py 'print(len(a.capabilities))')"
 
 echo "-- phrases: what only one agent has, which the guard's messages ask for"
 assert_eq "every adapter fills in the same phrases" "True" "$(py 'print(len({tuple(sorted(agents.get(n).phrases)) for n in agents.REGISTERED}) == 1 and bool(a.phrases))')"

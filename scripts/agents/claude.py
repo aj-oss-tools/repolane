@@ -4,6 +4,7 @@ import glob
 import json
 import os
 import re
+import sys
 
 from agents.base import (AgentAdapter, Capability, Decision, Event, Reply, Session, ToolCall, ToolKind,
                          LANE_ENTER, OTHER, POST_TOOL, PRE_TOOL)
@@ -52,7 +53,7 @@ def _post_tool(data):
 
 class ClaudeAdapter(AgentAdapter):
     name = "claude"
-    capabilities = frozenset(Capability) - {Capability.CONVERSATION_LEDGER}
+    capabilities = frozenset(Capability) - {Capability.CONVERSATION_LEDGER, Capability.ASK_OUTSIDE_READ}
     rules_file = "CLAUDE.md"
     config_dir = ".claude"
     label = "Claude"
@@ -91,6 +92,7 @@ class ClaudeAdapter(AgentAdapter):
         if d.kind == Decision.NONE: return Reply()
         out = {"hookEventName": _EVENT_NAMES[event]}
         if d.kind == Decision.DENY: out.update(permissionDecision="deny", permissionDecisionReason=d.text)
+        elif d.kind == Decision.ASK: out.update(permissionDecision="ask", permissionDecisionReason=d.text)
         elif d.kind == Decision.ALLOW:
             out["permissionDecision"] = "allow"
             if d.context: out["additionalContext"] = d.context
@@ -103,6 +105,26 @@ class ClaudeAdapter(AgentAdapter):
 
     def is_session_config(self, realpath):
         return os.path.basename(realpath).startswith("settings") and os.path.basename(os.path.dirname(realpath)) == ".claude"
+
+    def runtime_path_mode(self, realpath, event):
+        """Read-only access under Claude Code's safe runtime subtrees (~/.claude/{skills,plugins,plans,commands,agents}/),
+        minus config/credential files. Never exposes shell-snapshots/, session-env/, history.jsonl, or other projects/."""
+        home = os.path.realpath(os.path.expanduser("~"))
+        prefix = home + "/.claude/"
+        if sys.platform == "darwin":
+            if not realpath.lower().startswith(prefix.lower()): return None
+        elif not realpath.startswith(prefix):
+            return None
+        rel = realpath[len(prefix):]
+        top = rel.split("/", 1)[0].lower()
+        if top not in ("skills", "plugins", "plans", "commands", "agents"): return None
+        if re.search(r"(?:^|/)(?:.*(?:config|settings|hooks).*\.(?:json|ya?ml|toml|ini|pb|sh)|hooks(?:/|$))", rel, re.I): return None
+        if not os.path.basename(rel).lower().endswith(".md") and re.search(
+            r"(?:^|/)(?:.*(?:oauth|cred|token|auth|secret|password|cookie).*|.*\.env(?:\.[^/]*)?|.*\.(?:pem|key|p12|pfx|p8|jks|keystore|kdbx)|id_(?:rsa|ed25519|ecdsa|dsa))$",
+            rel, re.I,
+        ):
+            return None
+        return "ro"
 
     def tidy_transcripts(self, session_id, ad, repos):
         # Keep every transcript in exactly one project folder, under its repo. A conversation resumed from the lane root

@@ -10,6 +10,29 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 Nothing yet.
 
+## [0.14.0] — 2026-12-18
+
+### Added
+
+- **3-tier guard verdicts (`auto_approve`, `ask`, `deny`) for Antigravity.** Ordinary non-secret reads outside the workspace now return `ask` (triggering Antigravity's native one-click confirmation prompt) instead of a hard `deny`, while secrets, `.env` files, sibling lanes, mirrors, hooks/config, unapproved default-branch pushes, and all outside writes stay hard `deny`.
+- **Hybrid workspaces (`workspace_dirs:` and `allow_read:` in `.repolane/config.yml`).** List non-repo folders under `workspace_dirs:` (alias `unmanaged_dirs:`) to work in them at the workspace root without starting a lane, and list shared read-only folders under `allow_read:` while keeping `.env*` and credential files denied everywhere.
+- **Read-only agent runtime metadata access.** Antigravity sessions can read installed skills, plugins, and MCP schemas under `~/.gemini/` (minus config, hooks, auth, and credential files) and read/write their active conversation's `~/.gemini/antigravity/brain/<conversation-id>/` folder; Claude Code sessions can read safe subtrees under `~/.claude/{skills,plugins,plans,commands,agents}/`.
+- **Symlinked `.claude/skills` ↔ `.agents/skills` detection and `--fix`.** `lane init` warns when both skill folders resolve to the same realpath, and `lane doctor --fix` converts custom skills to per-skill symlinks so Claude Code and Antigravity copies never overwrite each other.
+- **External git worktree clash detection.** Running `lane` inside an Antigravity-managed worktree of a `--git` Repolane workspace (where `lanes/`, mirrors, and hooks are git-excluded) exits with a clear pointer back to the real workspace.
+
+### Changed
+
+- **SHA-256 deduplicated `PreInvocation` hooks and skills-first session start.** Antigravity's `PreInvocation` hook hashes lane brief, repo rules, and git `STATE` independently per conversation — returning `{}` on unchanged steps and compact deltas on edits — and `SessionStart` no longer injects a synthetic `userMessage` bubble in chat, eliminating repeated hook token burn.
+- **Stable capability-boundary policy for unknown tools.** Unknown orchestration/UI tools are judged only on explicit path-typed keys (`path`, `file_path`, `target_file`, `cwd`, `directory`, `Uri`, and plurals) rather than treating every path string in free-text prompts as a filesystem write.
+- **Dual-agent rules split documented.** `docs/antigravity.md` documents the clean `AGENTS.md` (Repolane) + `GEMINI.md` (custom rules) + `CLAUDE.md` (`@.repolane/REPOLANE.md` + `@GEMINI.md`) layout for workspaces using both Claude Code and Antigravity.
+
+### Fixed
+
+- **User-owned skills under `.agents/skills/<name>/` are editable again.** Narrowed Antigravity's session-config guard so Repolane's own skills and `.agents/hooks.json` stay locked while custom user skills can be edited normally.
+- **`argv[0]` executables under user tool bin dirs (`~/.local/bin/`, `~/bin/`, `~/.cargo/bin/`, `~/go/bin/`) are exempt from outside-workspace path checks**, fixing non-login desktop app shells calling `~/.local/bin/lane` by absolute path.
+- **`lane doctor --fix` now repairs missing Antigravity `.agents/hooks.json` and `AGENTS.md`** across all workspace and lane session folders.
+- **Hardened multi-path and relative-path guard checks** across `Kind.WRITE`, `Kind.SEARCH` (including `secrets_under()` on `allow_read`/runtime dirs), `pre_approved()`, and case-insensitive macOS path matching.
+
 ## [0.13.0] — 2026-12-17
 
 ### Added
@@ -884,7 +907,8 @@ paths that get walked every day.
   the board fetches its typefaces from Google Fonts, so "no network calls beyond its own server" was
   false; [`docs/board.md`](docs/board.md) now says so, and how to remove them.
 
-[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/aj-oss-tools/repolane/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/aj-oss-tools/repolane/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/aj-oss-tools/repolane/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/aj-oss-tools/repolane/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/aj-oss-tools/repolane/compare/v0.11.1...v0.12.0
