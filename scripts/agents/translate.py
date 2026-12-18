@@ -43,7 +43,7 @@ def back(event, stdout):
     if event == "pre-tool-use":
         if d == "deny": return json.dumps({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "deny", "permissionDecisionReason": a.get("reason", "")}}) + "\n"
         if d == "auto_approve" and a.get("reason") != "pre-approved": return json.dumps({"hookSpecificOutput": {"hookEventName": name, "permissionDecision": "allow"}}) + "\n"
-        if d in ("ask", "auto_approve"): return ""   # no objection, which Claude Code says with no decision at all
+        if d in ("allow", "ask", "auto_approve"): return ""   # no objection, which Claude Code says with no decision at all
         return "BAD ANSWER FROM THE ADAPTER: " + stdout
     steps = a.get("injectSteps") if isinstance(a, dict) else None
     if steps: return json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": steps[0].get("ephemeralMessage", "")}}) + "\n"

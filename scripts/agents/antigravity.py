@@ -225,7 +225,7 @@ class AntigravityAdapter(AgentAdapter):
             if d.kind == Decision.ASK: return Reply(stdout=json.dumps({"decision": "ask", "reason": d.text}))
             if d.kind == Decision.ALLOW: return Reply(stdout=json.dumps({"decision": "auto_approve"}))
             if d.kind == Decision.NONE and d.context: return Reply(stdout=json.dumps({"decision": "auto_approve", "reason": "pre-approved"}))
-            return Reply(stdout=json.dumps({"decision": "ask", "reason": "Repolane has no objection to this call."}))
+            return Reply(stdout=json.dumps({"decision": "allow"}))
         if d.kind == Decision.CONTEXT:
             return Reply(stdout=json.dumps({"injectSteps": [{"ephemeralMessage": d.text}]}))
         if d.kind == Decision.NONE: return Reply(stdout="{}")
