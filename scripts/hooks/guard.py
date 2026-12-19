@@ -492,6 +492,17 @@ _PRE_TOOL = event == PRE_TOOL
 if payload.malformed: deny(event, MALFORMED_MSG)
 cwd = payload.cwd or os.getcwd()   # a tool call that does not say where it runs was refused just above, for an agent whose hook runs elsewhere
 cur = lane_of(cwd)
+_bound_lane = False
+if not cur and not AGENT.has(Capability.ENTER_LANE):
+    for _cand_sid in (sess_key(payload), payload.session_id):
+        if not _cand_sid or _cand_sid == "nosid":
+            continue
+        _st_b, _ = sess_state(_cand_sid)
+        _bl = _st_b.get("bound_lane")
+        if isinstance(_bl, str) and re.fullmatch(r"[A-Za-z0-9._-]+", _bl, re.A) and os.path.isdir(f"{LANES}/{_bl}"):
+            cur = _bl
+            _bound_lane = True
+            break
 
 # secrets: never read, never edit, never print. Structure is available via `lane-env-keys` and .env.example.
 # re.I because most disks are case-insensitive: .ENV, .Env and .env are all the same file.
@@ -2526,6 +2537,22 @@ if event == PRE_TOOL:
                 if target and target != cur:
                     deny(event, OTHER_LANE_MSG.format(what=f"lane {name}", target=target, cur=cur))
             if name == "init" and "--agent" in w: deny(event, OWNER_ONLY_MSG.format(what="lane init --agent"))
+            if name in ("enter", "leave"):
+                if AGENT.has(Capability.ENTER_LANE):
+                    deny(event, "Use EnterWorktree / ExitWorktree to enter or leave a lane in this agent.")
+                if name == "enter":
+                    target = first_arg(w, j)
+                    if not target or not re.fullmatch(r"[A-Za-z0-9._-]+", target, re.A):
+                        deny(event, "Usage: lane enter <id> (valid lane id required).")
+                    if cur and target == cur:
+                        deny(event, f"This conversation is already bound to lane '{cur}'.")
+                    if cur and not _bound_lane:
+                        deny(event, f"This session was opened directly inside lane '{cur}' and cannot switch to '{target}'.")
+                    ask(event, f"Bind this conversation to lane '{target}'? Approve only if you asked to work in '{target}'.")
+                else:
+                    if not _bound_lane:
+                        deny(event, "This conversation is not dynamically bound to a lane (nothing to leave).")
+                    ask(event, f"Unbind this conversation from lane '{cur}' and return to the workspace root?")
             if cur and name in OWNER_ONLY_CMDS:
                 deny(event, OWNER_ONLY_MSG.format(what=f"lane {name}"))
             if cur and (name in CONTROL_PLANE_CMDS or (name == "rules" and first_arg(w, j) == "pull")
@@ -2976,7 +3003,8 @@ if event == PROMPT:
         parts, dirty = [], False
         spec_body = re.split(r"^## Log\b", read(f"{LANES_DIR}/{cur}.md", 8000), maxsplit=1, flags=re.M)[0].strip()
         has_our_rules = bool(AGENT.rules_file and os.path.isfile(f"{cwd}/{AGENT.rules_file}") and AGENT.repo_rules_skip(f"{cwd}/{AGENT.rules_file}"))
-        head = (f"[lane] Lane '{cur}' ({rel}). Lane commands (lane-brief, lane-park, lane-memory, …) are on PATH; "
+        bound_hint = f" Bound from workspace root: reach repos at lanes/{cur}/<repo>/ (use `lane leave` to return to root)." if _bound_lane else ""
+        head = (f"[lane] Lane '{cur}' ({rel}).{bound_hint} Lane commands (lane-brief, lane-park, lane-memory, …) are on PATH; "
                 f"park with lane-park {cur} \"<note>\" before switching away."
                 if has_our_rules else keep_rules(cur, cwd, "", every_step=True).rstrip())
         brief = head + "\n" + spec_body + R.words(how) + "\n\n" + memory_brief(cur)

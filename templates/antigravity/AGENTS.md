@@ -15,8 +15,9 @@ here and in every lane and worktree. Its hook supplies the lane's goal and live 
 1. Discuss before deciding. Do directly only what is mechanical, reversible and asked for. Propose anything that needs
    judgment in one or two sentences with a recommendation, then wait: a lane's id, branch or repos; deleting, renaming
    or pushing; global config such as `~/.gemini` or shell files; scope and design. One question at a time.
-2. A session stays in the folder it was started in. To work in a lane, the owner starts a new session in its folder:
-   `cd lanes/<id> && agy` in a terminal, or open `lanes/<id>/` in the Antigravity app or IDE.
+2. To work in a lane from the workspace root, run `lane enter <id>` (prompts the owner to approve and binds this
+   conversation to `lanes/<id>/`; use `lane leave` to return to root), or open `lanes/<id>/` in a new session
+   (`cd lanes/<id> && agy` in a terminal, or open the folder in the Antigravity app or IDE).
 3. In a lane, stay at its root; never `cd` into a repo. Use `<repo>/…` paths, `git -C <repo> …`, `lane-run <repo> <cmd…>`
    and `lane-gh <repo> <args…>`.
 4. Only the lane's repos are in scope: not the mirrors, not other lanes, nothing else on the machine. Outside code comes

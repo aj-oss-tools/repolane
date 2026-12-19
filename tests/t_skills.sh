@@ -80,7 +80,7 @@ done; done
 assert "never in a worktree" test ! -e "$W2/lanes/L1/api/.agents/skills"
 AG=$(cat "$W2"/.agents/skills/*/SKILL.md)
 for w in EnterWorktree ExitWorktree "claude --resume" ".claude/" "__OWNER__"; do assert_not_contains "the Antigravity copies have no $w" "$AG" "$w"; done
-assert_contains "Antigravity's way into a lane" "$(cat "$W2/.agents/skills/lane-start/SKILL.md")" "ask the owner to start a new session in its folder, lanes/<id>/"
+assert_contains "Antigravity's way into a lane" "$(cat "$W2/.agents/skills/lane-start/SKILL.md")" 'run `lane enter <id>` (prompts the owner to approve and binds this conversation to `lanes/<id>/`)'
 assert_contains "in the app and the IDE too" "$(cat "$W2/.agents/skills/lane-start/SKILL.md")" "open lanes/<id>/ in the Antigravity app or IDE"
 assert_contains "and how each conversation is picked up" "$(cat "$W2/.agents/skills/lane-resume/SKILL.md")" "the Antigravity app's conversation list"
 L "$W2" doctor; assert_contains "doctor counts both agents' copies" "$OUT" "Repolane's skills are in place (24 copies in 2 folder(s)"
@@ -191,7 +191,7 @@ assert ".claude/skills is now a real directory" test -d "$W4/.claude/skills" -a 
 assert "custom skill is preserved as a per-skill symlink" test -L "$W4/.claude/skills/my-custom"
 assert_contains "custom skill content is intact" "$(cat "$W4/.claude/skills/my-custom/SKILL.md")" "keep me"
 assert_contains "Claude copy has Claude wording" "$(cat "$W4/.claude/skills/lane-start/SKILL.md")" 'EnterWorktree name="<id>"'
-assert_contains "Antigravity copy has Antigravity wording" "$(cat "$W4/.agents/skills/lane-start/SKILL.md")" "ask the owner to start a new session"
+assert_contains "Antigravity copy has Antigravity wording" "$(cat "$W4/.agents/skills/lane-start/SKILL.md")" 'run `lane enter <id>`'
 L "$W4" doctor; assert_eq "doctor passes cleanly after fix" 0 "$RC"
 
 echo "-- dangling .claude/skills -> ../.agents/skills does not crash lane init --git, and doctor --fix keeps git clean"
