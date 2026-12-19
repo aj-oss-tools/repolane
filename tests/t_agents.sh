@@ -23,7 +23,7 @@ assert_eq "it has every capability but the ledger and ask-outside-read" "$(py 'p
 echo "-- phrases: what only one agent has, which the guard's messages ask for"
 assert_eq "every adapter fills in the same phrases" "True" "$(py 'print(len({tuple(sorted(agents.get(n).phrases)) for n in agents.REGISTERED}) == 1 and bool(a.phrases))')"
 assert_eq "Claude Code's way into a lane" 'enter it with EnterWorktree name="L1"' "$(py 'print(a.phrase("enter", lane="L1"))')"
-assert_eq "Antigravity's" "ask __OWNER__ to start a new session in its folder, lanes/L1/" "$(py 'print(agents.get("antigravity").phrase("enter", lane="L1"))')"
+assert_eq "Antigravity's" 'run `lane enter L1` (prompts __OWNER__ to approve and binds this conversation to `lanes/L1/`), or open `lanes/L1/` in a new session' "$(py 'print(agents.get("antigravity").phrase("enter", lane="L1"))')"
 assert_eq "no phrase of Antigravity's names a Claude Code tool" "" "$(py 'print(" ".join(k for k, v in agents.get("antigravity").phrases.items() if "Worktree" in v or "claude" in v.lower()))')"
 assert_eq "lane agent phrase fills one in" '`cd lanes/X && agy` in a terminal, or open lanes/X/ in the Antigravity app or IDE' "$(cd "$PLANE" && ./lane agent --agent antigravity phrase open_lane lane=X 2>&1)"
 assert_eq "an old Session still reads, with no program or folder" "('', '')" "$(py 'print((Session(1, "x", 1, "y").source, Session(1, "x", 1, "y").folder))')"
