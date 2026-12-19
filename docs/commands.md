@@ -17,6 +17,8 @@ right now, and `lane help` for this list in your terminal.
 | | |
 |---|---|
 | `lane start <id> <repo> [<repo>…]` | start a piece of work: a branch and a worktree in each repo |
+| `lane enter <id>` | bind an Antigravity root conversation to an existing lane (requires owner approval) |
+| `lane leave` | unbind an Antigravity conversation from its lane back to the workspace root |
 | `lane resume <id>` | pick work back up |
 | `lane park <id> "<note>"` | leave work for later, with a note to your future self |
 | `lane done <id> [--delete-branches] [--delete-sessions\|--keep-sessions] [--discard-ignored] [--pushed-to <remote>]` | finish and clean up — refuses while anything is dirty or unpushed (or while a worktree holds a secret file removing it would delete, unless `--discard-ignored`); asks what to do with each repo's leftover Claude sessions unless a flag says |
@@ -37,6 +39,7 @@ non-interactive run never deletes, only reports what it found.
 | `lane status` | every repo, every lane, any drift, and the workspace's own git state |
 | `lane brief <id>` | catch up on one piece of work |
 | `lane board` | the same thing in a browser — see [`docs/board.md`](board.md) |
+| `lane mcp` | run the Repolane MCP App server (stdio) for the Antigravity side panel and sidebar |
 | `lane audit` | branches that look finished or stale |
 | `lane sessions <repo\|id>` | past conversations of the workspace's agent, and how to pick each one up — for a repo, unions every live and finished lane worktree, and notes Claude Code conversations still sitting at its pre-Repolane checkout, not yet `lane import`ed. In an Antigravity workspace each one says where it is picked up: `agy --conversation <id>`, the app or the IDE |
 | `lane find <text>` | which lane touched this file, branch, commit or note |

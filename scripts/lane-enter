@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""lane-enter / lane-leave: Bind or unbind an Antigravity conversation at the workspace root to a lane.
+
+Stores `bound_lane` inside `.repolane/cache/sessions/<safe_sid>.json` (which guard.py already owns
+and protects from direct agent edits) and clears cached PreInvocation hashes so the next turn
+immediately injects the lane's Goal, repo rules, and live git STATE.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+SCRIPTS = os.path.dirname(os.path.realpath(__file__))
+PRODUCT = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+import roots as _roots  # noqa: E402
+sys.path.pop(0)
+
+LANE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _safe_sid(sid):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or "nosid"))[:120]
+
+
+def _sess_path(cache_dir, sid):
+    d = os.path.join(cache_dir, "sessions")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f"{_safe_sid(sid)}.json")
+
+
+def _load(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {"mem": [], "rules": []}
+    except (OSError, ValueError):
+        return {"mem": [], "rules": []}
+
+
+def _save(path, data):
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="lane enter", description="Bind or unbind the current Antigravity conversation to a lane.")
+    ap.add_argument("lane_id", nargs="?", help="Lane id to enter (omit with --leave)")
+    ap.add_argument("--leave", action="store_true", help="Unbind the current conversation and return to workspace root")
+    ap.add_argument("--conversation", default=os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "", help="Conversation id (defaults to $ANTIGRAVITY_ROOT_CONVERSATION_ID / $ANTIGRAVITY_CONVERSATION_ID)")
+    args = ap.parse_args()
+
+    r = _roots.Roots(PRODUCT)
+    sid = (args.conversation or "").strip()
+    if not sid:
+        print("lane enter: no active conversation id found ($ANTIGRAVITY_CONVERSATION_ID is not set).", file=sys.stderr)
+        print("  Tip: run this from inside an Antigravity conversation, or open lanes/<id>/ directly.", file=sys.stderr)
+        return 2
+
+    spath = _sess_path(r.cache, sid)
+    st = _load(spath)
+
+    if args.leave:
+        prev = st.pop("bound_lane", None)
+        for k in ("brief_hash", "state_hash", "sent_rules", "root_sent"):
+            st.pop(k, None)
+        _save(spath, st)
+        if prev:
+            print(f"Left lane '{prev}'. This conversation is back at the workspace root ({r.ad}).")
+        else:
+            print(f"This conversation is already at the workspace root ({r.ad}).")
+        return 0
+
+    lid = (args.lane_id or "").strip()
+    if not lid or not LANE_RE.match(lid) or lid in (".", ".."):
+        print("Usage: lane enter <lane-id>", file=sys.stderr)
+        return 2
+
+    lane_dir = os.path.join(r.lanes, lid)
+    spec_file = os.path.join(r.lanes_dir, f"{lid}.md")
+    if not os.path.isdir(lane_dir) or not os.path.isfile(spec_file):
+        print(f"lane enter: lane '{lid}' not found under {r.lanes}/ (run `lane status` to list lanes).", file=sys.stderr)
+        return 1
+
+    st["bound_lane"] = lid
+    for k in ("brief_hash", "state_hash", "sent_rules", "root_sent"):
+        st.pop(k, None)
+    _save(spath, st)
+    print(f"Entered lane '{lid}'. Work is now scoped to lanes/{lid}/ (use `lane leave` to return to root).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

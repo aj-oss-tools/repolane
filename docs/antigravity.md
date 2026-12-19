@@ -7,8 +7,8 @@ guarded the same way:
 | | How a session starts in a lane | Status |
 |---|---|---|
 | **Antigravity CLI** (`agy`) | `cd lanes/<id> && agy` | Run against `agy` 1.5.0 |
-| **The Antigravity app** | open the folder `lanes/<id>/` | Run against the app 2.34.0: the hooks ran, a read of `.env` was refused, and the lane and its goal reached the model |
-| **Antigravity IDE** | open the folder `lanes/<id>/` | Same hooks; not yet verified in a real session |
+| **The Antigravity app** | `lane enter <id>` from the workspace root, or open `lanes/<id>/` | Run against the app: hooks enforce the lane boundary, `.env` reads are refused, and the lane's goal and state reach the model |
+| **Antigravity IDE** | `lane enter <id>` from the workspace root, or open `lanes/<id>/` | Same hooks and per-conversation lane binding |
 
 ```sh
 lane init --agent antigravity     # a new workspace, or an existing one
@@ -96,6 +96,21 @@ inside the active conversation's own `~/.gemini/antigravity/brain/<id>/` folder.
 credential files (`*config*.json`, `*settings*.json`, `*hooks*.json`, `*oauth*`, `*cred*`, `*token*`, `*auth*`, `*secret*`,
 `.env*`, `*.key`, etc.) blocked from both reads and writes.
 
+## Entering a lane in place (`lane enter` / `lane leave`)
+
+When you start an Antigravity conversation at the workspace root, you do not have to close it and reopen a new window in `lanes/<id>/` to work on a lane. Run:
+
+```sh
+lane enter <id>    # binds this conversation to lanes/<id>/ (requires your approval)
+lane leave         # unbinds this conversation and returns to the workspace root
+```
+
+`lane enter <id>` is gated by an explicit `ask` approval prompt so an agent can never silently switch lanes. Once approved, `bound_lane` is stored in `.repolane/cache/sessions/<conversation-id>.json`, and every hook in that conversation immediately enforces the exact same guardrails as a folder-opened lane session: writes inside `lanes/<id>/` are auto-approved, sibling lanes and secrets stay denied, and `PreInvocation` injects the lane's Goal, `STATE`, and a `lanes/<id>/<repo>/` path hint. A session opened directly inside `lanes/<id>/` cannot switch lanes with `lane enter`.
+
+## Repolane Side Panel (`lane mcp`)
+
+Repolane ships a zero-dependency stdio MCP App server (`lane mcp`) for Antigravity's side pane (`aux_pane`) and global sidebar (`global`). It displays the active lane, clamped Goal (with inline editing), Next Step & Resume Note, per-repo branch/dirty/ahead status, pending memory drafts, and an **Enter lane** button — automatically adapting to Antigravity's Light/Dark theme, auto-refreshing silently every 4 seconds (zero LLM tokens), and syncing live when you run `lane enter <id>` or `lane leave`.
+
 ## What is shared
 
 Lanes, worktrees, the registry, `.repolane/registry/rules.yaml`, memory and preferences, the lane commands and the board
@@ -115,7 +130,7 @@ and read its output.
 
 | | With Antigravity |
 |---|---|
-| Three-tier decision model | **`auto_approve`**: in-scope lane/workspace `read_file`/`write_file`/`edit_file`, `read_file` on safe `~/.gemini/` runtime metadata and `allow_read:`, read/write in active `brain/<id>/` and root `workspace_dirs:`, and pre-approved read-only lane commands. **`ask`**: non-secret outside-workspace reads (Antigravity's native prompt), search/list tools (`grep_search`/`find`/`list_directory`), and ordinary shell commands. **`deny`**: hard security and repo gates (`.env`/secrets, outside writes, mirrors, cross-lane, hooks/config, credential dirs, unapproved default-branch pushes). Note: `allow_read:` and `~/.gemini/` runtime allowances apply to file tools only, not `run_command` shell commands |
+| Three-tier decision model | **`auto_approve`**: in-scope lane/workspace `read_file`/`write_file`/`edit_file`, `read_file` on safe `~/.gemini/` runtime metadata and `allow_read:`, read/write in active `brain/<id>/` and root `workspace_dirs:`, and pre-approved read-only lane commands. **`allow`**: pass-through to Antigravity's own policy when Repolane has no objection (built-in orchestration tools, search/list, ordinary shell commands). **`ask`**: non-secret outside-workspace reads and `lane enter`/`lane leave` (Antigravity's native confirmation prompt). **`deny`**: hard security and repo gates (`.env`/secrets, outside writes, mirrors, cross-lane, hooks/config, credential dirs, unapproved default-branch pushes). Note: `allow_read:` and `~/.gemini/` runtime allowances apply to file tools only, not `run_command` shell commands |
 | A tool Repolane does not know | Only explicit path-typed keys (`path`, `file_path`, `cwd`, `directory`, …) are judged; free-text fields (`prompt`, `message`, `description`, …) and pure metadata/UI/MCP tools pass to Antigravity's own check automatically |
 | Rules | Up front from `AGENTS.md`, and injected by the hook inside a lane only when the lane context or git state changes (deduped per conversation so repeated tool steps send `{}`). At the workspace root, skills-first: `SessionStart` sends no chat bubble, and step 0 gets a single invisible 1-line context (`owner`, `workspace_dirs`) |
 | The lane's goal, note and findings | Sent by the hook inside a lane on the first step and whenever state/spec/rules change, kept out of the chat. At the workspace root, `.agents/skills/` (`lane-resume`, `lane-start`, …) fetch lane state on demand via `lane-status` / `lane-brief` |
@@ -143,7 +158,6 @@ same way. This only picks the words for resuming a conversation; it never change
 - **Status line:** `agy` only reads that setting from `~/.gemini` or per session, and Repolane does not change `~/.gemini`.
 - **Memory links and `lane import`:** both depend on Claude Code keeping things in a folder per project. Memory stays in
   `.repolane/memory/` and is reached directly.
-- **Moving a session into a lane by name:** start a new session in the lane's folder.
 - **Conversation clean-up:** `lane done` does not delete Antigravity's conversations.
 - **Listing both agents:** an Antigravity workspace lists only Antigravity's conversations, so a `claude` session there does
   not show on the board or in `lane sessions`.
