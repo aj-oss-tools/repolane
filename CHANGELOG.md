@@ -17,6 +17,10 @@ Nothing yet.
 - **Per-conversation lane binding for Antigravity (`lane enter <id>` / `lane leave`).** Antigravity conversations opened at the workspace root can now dynamically bind to a lane without opening a separate window in `lanes/<id>/`. Both `lane enter` and `lane leave` are gated with explicit `ask` approval so an agent can never switch lanes silently; once approved, `guard.py` enforces the full lane boundary, auto-approves writes inside `lanes/<id>/`, blocks sibling lanes and secrets, and injects the lane's Goal, `STATE`, and `lanes/<id>/<repo>/` path hint on `PreInvocation`.
 - **Repolane Antigravity Side Panel (`lane mcp`).** Zero-dependency stdio MCP App server (`repolane_panel`, `repolane_refresh`, `repolane_set_goal`, `repolane_discard_draft`) with a bundled editorial UI (`scripts/mcp/panel.html`) that adapts to Antigravity's Light/Dark theme, auto-refreshes silently every 4 seconds (zero LLM tokens), syncs live with `lane enter` / `lane leave`, and provides one-click **Enter lane** from the side pane.
 
+### Fixed
+
+- **Nested repository `AGENTS.md` files can now be created inside lanes.** Narrowed Antigravity's missing-`AGENTS.md` guard to Repolane session folders (next to `.agents/hooks.json` or `.repolane/`) so creating a new module-level `AGENTS.md` inside a repo subdirectory (such as `src/pkg/AGENTS.md`) is no longer blocked as session configuration.
+
 ## [0.14.1] — 2026-12-18
 
 ### Fixed

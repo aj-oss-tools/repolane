@@ -436,8 +436,12 @@ def _shell_path(p):
 
 
 def _is_ours(path):
-    """Repolane's AGENTS.md, or none yet (a missing one is ours to write, so not the session's to create). Not a repo's own."""
+    """Repolane's AGENTS.md, or a missing one in a Repolane session folder (next to .agents/hooks.json or .repolane/).
+    A nested AGENTS.md inside a repo subdirectory (e.g. src/pkg/AGENTS.md) is the repo's own, never ours."""
     try:
         with open(path) as fh: return fh.readline().strip() == MARKER
+    except FileNotFoundError:
+        parent = os.path.dirname(path)
+        return os.path.exists(os.path.join(parent, HOOK_FILE)) or os.path.isdir(os.path.join(parent, ".repolane"))
     except (OSError, UnicodeDecodeError):
         return True
