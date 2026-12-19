@@ -183,8 +183,8 @@ class AntigravityAdapter(AgentAdapter):
     resume_command = "agy --conversation"
     skills_dir = ".agents/skills"
     # A session is never moved: the owner starts one in the lane's folder, with agy, the Antigravity app or the IDE.
-    phrases = {"enter": "ask __OWNER__ to start a new session in its folder, lanes/{lane}/",
-               "leave": "ask __OWNER__ to end this session",
+    phrases = {"enter": "run `lane enter {lane}` (prompts __OWNER__ to approve and binds this conversation to `lanes/{lane}/`), or open `lanes/{lane}/` in a new session",
+               "leave": "run `lane leave` (or end this session)",
                "cd_why": "this session's scope is the lane's folder",
                "into_lane": "a session stays in the lane it was started in; never cd into another one",
                "no_hop": "NEVER end the session to change repo — every repo is already reachable from here.",

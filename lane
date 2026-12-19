@@ -45,7 +45,7 @@ fi
 # for `lane doctor`, which reports a stale workspace (and repairs it with --fix) rather than hide it, nor for the
 # doctor's own probe of the hook path
 # nor for `lane upgrade`, which refreshes every registered workspace itself and reports what it did
-case "${1:-} ${2:-}" in "doctor "*|"upgrade "*|"hook ping"|"agent "*) : ;; *) lane_refresh_workspace ;; esac
+case "${1:-} ${2:-}" in "doctor "*|"upgrade "*|"hook ping"|"agent "*|"mcp "*) : ;; *) lane_refresh_workspace ;; esac
 
 # the installed package (LANE_PRODUCT set by its launcher, and no git checkout of its own) as opposed to a clone: a few
 # commands only make sense for one of the two
@@ -56,12 +56,15 @@ map(){ case "$1" in
   init)        echo "$S/init|set this machine up (safe to re-run)" ;;
   add)         echo "$S/lane-add|bring a repo under management: lane add <git-url> [name]" ;;
   start)       echo "$S/lane-start|start a piece of work: lane start <id> <repo> [<repo>…]" ;;
+  enter)       echo "$S/lane-enter|bind this Antigravity conversation to a lane: lane enter <id>" ;;
+  leave)       echo "$S/lane-enter|unbind this conversation from its lane back to workspace root" ;;
   resume)      echo "$S/lane-resume|pick work back up: lane resume <id>" ;;
   park)        echo "$S/lane-park|leave work for later: lane park <id> \"<note>\"" ;;
   done)        echo "$S/lane-done|finish and clean up: lane done <id>" ;;
   status)      echo "$S/status-all|where everything stands (fetches origin in each repo first)" ;;
   brief)       echo "$S/lane-brief|catch up on one piece of work: lane brief <id>" ;;
   board)       echo "$S/lane-board|open the board in a browser" ;;
+  mcp)         echo "$S/mcp/server.py|run the Repolane MCP App server (stdio)" ;;
   with)        echo "$S/lane-with|add a repo to work already started: lane with <id> <repo>" ;;
   run)         echo "$S/lane-run|run a command inside a repo: lane run <repo> <cmd…>" ;;
   gh)          echo "$S/lane-gh|GitHub inside a repo: lane gh <repo> pr create" ;;
@@ -224,6 +227,12 @@ case "$cmd" in
   statusline)
     # what a workspace's statusLine runs (the status line's JSON on stdin), so it names no file in the product either
     exec "$S/statusline.sh" ;;
+  mcp)
+    shift
+    exec python3 -B "$S/mcp/server.py" "$@" ;;
+  leave)
+    shift
+    exec python3 -B "$S/lane-enter" --leave "$@" ;;
   --version|version)
     # VERSION is the one place the number is written down, so a tarball with no .git still knows
     # what it is. The release tag is always v<VERSION>; git is asked only for the detail a file

@@ -23,7 +23,7 @@ for w in EnterWorktree ExitWorktree "claude --resume" "Claude" '`claude`' "the a
   assert_not_contains "root AGENTS.md has no $w" "$(cat "$WS/AGENTS.md")" "$w"
 done
 assert_contains "AGENTS.md says what to do when a call is blocked" "$(cat "$WS/AGENTS.md")" "Do not try another way to do the same thing"
-assert_contains "and how a lane is opened in the app or the IDE" "$(cat "$WS/AGENTS.md")" "open \`lanes/<id>/\` in the Antigravity app or IDE"
+assert_contains "and how a lane is entered in the app or the IDE" "$(cat "$WS/AGENTS.md")" "lane enter <id>"
 hk=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["repolane"]["PreToolUse"][0]["hooks"][0]["command"], d["repolane"]["PreToolUse"][0]["matcher"])' "$WS/.agents/hooks.json")
 LAUNCHER=${hk%% *}
 assert_eq "the hook names its agent, and every tool reaches it" "$LAUNCHER hook --agent antigravity pre-tool-use *" "$hk"
@@ -106,7 +106,7 @@ r=$(why "$LR" run_command "$(c 'cd /tmp')")
 assert_contains "a cd out of the lane says how agy works instead" "$r" "this session's scope is the lane's folder"
 assert_not_contains "and names no tool agy does not have" "$r" "EnterWorktree"
 r=$(why "$WS" read_file "$(p "$LR/api/a.txt")")
-assert_contains "from the root, a lane is opened in a new session" "$r" "start a new session in its folder, lanes/L1/"
+assert_contains "from the root, a lane is entered with lane enter or a new session" "$r" "lane enter L1"
 assert_not_contains "never EnterWorktree" "$r" "EnterWorktree"
 assert_eq "a push to main: deny" deny "$(D "$LR" run_command "$(c 'git -C api push origin main')")"
 assert_eq "ordinary work: allow, agy's own check decides" allow "$(D "$LR" run_command "$(c 'git -C api status')")"
@@ -391,6 +391,41 @@ assert_eq "Stop, still busy: answers {}" "{}" "$(H "$LR" turn-end "$(stop "$LR" 
 assert_not_contains "and logs nothing" "$(cat "$WS/.repolane/registry/lanes/L1.md")" "turn ended"
 assert_eq "Stop, idle: answers {}" "{}" "$(H "$LR" turn-end "$(stop "$LR" y)")"
 assert_contains "and writes the state line" "$(cat "$WS/.repolane/registry/lanes/L1.md")" "turn ended"
+echo "-- lane enter / lane leave (per-conversation binding)"
+pre_sid(){ python3 -c 'import json,sys;print(json.dumps({"conversationId":sys.argv[1],"workspacePaths":[sys.argv[2]],"toolCall":{"name":sys.argv[3],"args":json.loads(sys.argv[4])},"stepIdx":1}))' "$1" "$2" "$3" "$4"; }
+DS(){ H "$2" pre-tool-use "$(pre_sid "$1" "$2" "$3" "$4")" | dec; }
+assert_eq "lane enter from root requires owner approval (ask)" ask "$(DS bind1 "$WS" run_command "$(c 'lane enter L1')")"
+assert_eq "lane enter from folder-opened lane is denied" deny "$(DS bind1 "$LR" run_command "$(c 'lane enter T1')")"
+assert_eq "lane leave when not bound is denied" deny "$(DS bind1 "$WS" run_command "$(c 'lane leave')")"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT -u ANTIGRAVITY_ROOT_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID=bind1 lane enter L1 </dev/null 2>&1); RC=$?
+assert_eq "lane enter L1 exits 0" 0 "$RC"
+assert_contains "lane enter confirms binding" "$OUT" "Entered lane 'L1'"
+assert_eq "bound conversation: write inside bound lane auto_approves" auto_approve "$(DS bind1 "$WS" write_file "$(p "$WT/bound.txt")")"
+assert_eq "bound conversation: write inside sibling lane is denied" deny "$(DS bind1 "$WS" write_file "$(p "$WS/lanes/T1/told/x.txt")")"
+assert_eq "bound conversation: .env inside bound lane is denied" deny "$(DS bind1 "$WS" read_file "$(p "$WT/.env")")"
+c_bound=$(ctx "$WS" bind1 1)
+assert_contains "bound PreInvocation injects lane L1 goal/state" "$c_bound" "STATE of lane L1"
+assert_contains "bound PreInvocation includes bound-from-root path hint" "$c_bound" "Bound from workspace root: reach repos at lanes/L1/<repo>/"
+assert_eq "lane leave when bound requires owner approval (ask)" ask "$(DS bind1 "$WS" run_command "$(c 'lane leave')")"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT -u ANTIGRAVITY_ROOT_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID=bind1 lane leave </dev/null 2>&1); RC=$?
+assert_eq "lane leave exits 0" 0 "$RC"
+assert_contains "lane leave confirms unbinding" "$OUT" "Left lane 'L1'"
+assert_eq "after lane leave, lane read from root is denied again" deny "$(DS bind1 "$WS" read_file "$(p "$WT/a.txt")")"
+
+echo "-- lane mcp (Repolane MCP App server)"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT -u ANTIGRAVITY_ROOT_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID=bind1 lane enter L1 >/dev/null 2>&1
+  printf '%s\n%s\n%s\n%s\n' \
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+    '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"repolane_refresh","arguments":{"conversation":"bind1"}}}' \
+    '{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://repolane/panel.html"}}' \
+  | env -u LANE_WORKSPACE -u LANE_PRODUCT -u ANTIGRAVITY_ROOT_CONVERSATION_ID -u ANTIGRAVITY_CONVERSATION_ID lane mcp --workspace "$WS" 2>/dev/null)
+assert_contains "mcp initialize returns serverInfo repolane" "$OUT" '"name": "repolane"'
+assert_contains "mcp tools/list exposes repolane_panel" "$OUT" '"name": "repolane_panel"'
+assert_contains "mcp repolane_refresh detects bound_lane L1" "$OUT" '"active_lane": "L1"'
+assert_contains "mcp resources/read serves panel HTML" "$OUT" 'text/html;profile=mcp-app'
+(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT -u ANTIGRAVITY_ROOT_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID=bind1 lane leave >/dev/null 2>&1)
+
 echo "-- a claude session in the same workspace"
 cl(){ python3 -c 'import json,sys;print(json.dumps({"hook_event_name":"PreToolUse","session_id":"x","cwd":sys.argv[1],"tool_name":sys.argv[2],"tool_input":json.loads(sys.argv[3])}))' "$1" "$2" "$3"; }
 CH(){ (cd "$1" && printf '%s' "$2" | env -u LANE_WORKSPACE -u LANE_PRODUCT CLAUDE_PROJECT_DIR="$1" lane hook pre-tool-use 2>/dev/null); }
