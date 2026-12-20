@@ -10,6 +10,17 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 Nothing yet.
 
+## [0.16.0] — 2026-12-20
+
+### Added
+
+- **Live Context Meter, one-time threshold nudge, and ephemeral handoff (`lane handoff`).** Reads live token usage from the tail of Antigravity's `transcript.jsonl` (and Claude Code's `transcript_path`) in <5ms with zero LLM calls. When live context crosses `context_warn_tokens` in `.repolane/config.yml` (default `140000`, `0` disables), Repolane surfaces an ochre Context Meter pill in the Side Panel and fires a single deduped nudge suggesting saving temporary context via `lane handoff save <id> "<note>"` before `/compact` or a fresh thread. Ephemeral handoffs live in `.repolane/cache/handoff/<id>.json` (separate from curated memory, with up to 3 prior revisions archived locally, auto-snapshots on `Stop`/`PreCompact`, one-time injection on fresh sessions/compaction, and automatic cleanup on `lane done`).
+- **Bundled Antigravity Side Panel plugin & auto-wiring (`lane plugin`).** Bundles `templates/antigravity/plugin/{plugin.json,assets/logo.svg}` and automatically installs `.agents/plugins/repolane/` (scoped with `--workspace`) in every Antigravity workspace root and lane root during `lane init --agent antigravity`, `lane start`, `lane resume`, and `lane upgrade`. Adds `lane plugin install|uninstall|status` for optional global sidebar installation (`~/.gemini/config/plugins/repolane/`).
+
+### Fixed
+
+- **Repolane Side Panel workspace switching & "← All lanes" navigation.** When running as a global MCP server without `--workspace`, `lane mcp` now defaults to the most recently active workspace (by latest conversation/session/lane mtime) instead of alphabetical `workspaces[0]`, adds a sleek inline workspace switcher to the side pane header, and fixes **← All lanes** so it opens the full lanes overview even when a lane is active.
+
 ## [0.15.1] — 2026-12-19
 
 ### Fixed

@@ -45,7 +45,7 @@ fi
 # for `lane doctor`, which reports a stale workspace (and repairs it with --fix) rather than hide it, nor for the
 # doctor's own probe of the hook path
 # nor for `lane upgrade`, which refreshes every registered workspace itself and reports what it did
-case "${1:-} ${2:-}" in "doctor "*|"upgrade "*|"hook ping"|"agent "*|"mcp "*) : ;; *) lane_refresh_workspace ;; esac
+case "${1:-} ${2:-}" in "doctor "*|"upgrade "*|"hook ping"|"agent "*|"mcp "*|"plugin "*) : ;; *) lane_refresh_workspace ;; esac
 
 # the installed package (LANE_PRODUCT set by its launcher, and no git checkout of its own) as opposed to a clone: a few
 # commands only make sense for one of the two
@@ -65,11 +65,13 @@ map(){ case "$1" in
   brief)       echo "$S/lane-brief|catch up on one piece of work: lane brief <id>" ;;
   board)       echo "$S/lane-board|open the board in a browser" ;;
   mcp)         echo "$S/mcp/server.py|run the Repolane MCP App server (stdio)" ;;
+  plugin)      echo "$S/lane-plugin|install or manage the global Antigravity sidebar plugin: lane plugin install" ;;
   with)        echo "$S/lane-with|add a repo to work already started: lane with <id> <repo>" ;;
   run)         echo "$S/lane-run|run a command inside a repo: lane run <repo> <cmd…>" ;;
   gh)          echo "$S/lane-gh|GitHub inside a repo: lane gh <repo> pr create" ;;
   ref)         echo "$S/lane-ref|attach outside code or docs: lane ref <id> add <path>" ;;
   note)        echo "$S/lane-memory|write something worth remembering" ;;
+  handoff)     echo "$S/lane-handoff|view, save, or clear ephemeral session handoff: lane handoff save [<id>] \"<note>\"" ;;
   merge)       echo "$S/lane-merge|two pieces of work turned out to be one" ;;
   plan)        echo "$S/lane-merge-plan|preview a merge without doing it" ;;
   find)        echo "$S/lane-find|which lane touched this file, branch or commit: lane find <text>" ;;
@@ -230,6 +232,9 @@ case "$cmd" in
   mcp)
     shift
     exec python3 -B "$S/mcp/server.py" "$@" ;;
+  plugin)
+    shift
+    exec python3 -B "$S/lane-plugin" "$@" ;;
   leave)
     shift
     exec python3 -B "$S/lane-enter" --leave "$@" ;;

@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""lane-handoff: View, save, or clear ephemeral per-lane handoff context (separate from curated memory).
+
+Usage:
+  lane handoff [show] [<lane>]
+  lane handoff save [<lane>] "<note>" | -
+  lane handoff clear [<lane>]
+  lane handoff list
+"""
+import glob
+import json
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+SCRIPTS = os.path.dirname(os.path.realpath(__file__))
+PRODUCT = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+import context_state as cs  # noqa: E402
+import roots as _roots  # noqa: E402
+sys.path.pop(0)
+
+LANE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _infer_lane(r):
+    cwd = os.path.realpath(os.getcwd())
+    lanes_root = os.path.realpath(r.lanes) + os.sep
+    if cwd.startswith(lanes_root):
+        cand = cwd[len(lanes_root):].split(os.sep, 1)[0]
+        if LANE_RE.match(cand) and os.path.isfile(os.path.join(r.lanes_dir, f"{cand}.md")):
+            return cand
+    sid = os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or ""
+    if sid:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", sid)[:120]
+        sp = os.path.join(r.cache, "sessions", f"{safe}.json")
+        try:
+            bl = json.load(open(sp, encoding="utf-8")).get("bound_lane")
+            if isinstance(bl, str) and LANE_RE.match(bl) and os.path.isfile(os.path.join(r.lanes_dir, f"{bl}.md")):
+                return bl
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+def _is_lane(r, token):
+    return bool(token and LANE_RE.match(token) and os.path.isfile(os.path.join(r.lanes_dir, f"{token}.md")))
+
+
+def _show(r, lid):
+    data = cs.load_handoff(r.cache, lid)
+    if not data:
+        print(f"No ephemeral handoff for lane '{lid}'.")
+        return 0
+    note = (data.get("note") or "").strip()
+    auto = data.get("auto") if isinstance(data.get("auto"), dict) else {}
+    print(f"Handoff for lane '{lid}':")
+    if note:
+        print(f"  Note ({data.get('note_updated_at', '')}):")
+        for ln in note.splitlines():
+            print(f"    {ln}")
+    if auto:
+        tok = cs.format_tokens(auto.get("tokens", 0)) if auto.get("tokens") else "—"
+        print(f"  Auto snapshot ({auto.get('updated_at', '')} · context ~{tok}):")
+        if auto.get("touched"):
+            print("    Touched: " + ", ".join(auto["touched"][:10]))
+        if auto.get("recent_prompts"):
+            print("    Recent asks:")
+            for p in auto["recent_prompts"][-3:]:
+                print(f"      - {p}")
+    return 0
+
+
+def main():
+    r = _roots.Roots(PRODUCT)
+    argv = sys.argv[1:]
+    if not argv or argv[0] in ("-h", "--help"):
+        if not argv:
+            lid = _infer_lane(r)
+            if lid:
+                return _show(r, lid)
+        print(__doc__.strip())
+        return 0
+
+    cmd = argv[0]
+    rest = argv[1:]
+
+    if cmd == "list":
+        d = os.path.join(r.cache, "handoff")
+        files = sorted(glob.glob(os.path.join(d, "*.json"))) if os.path.isdir(d) else []
+        if not files:
+            print("No ephemeral handoffs saved.")
+            return 0
+        for fp in files:
+            lid = os.path.splitext(os.path.basename(fp))[0]
+            data = cs.load_handoff(r.cache, lid)
+            note = (data.get("note") or "").strip()
+            auto = data.get("auto") if isinstance(data.get("auto"), dict) else {}
+            ts = data.get("note_updated_at") or auto.get("updated_at") or ""
+            tok = cs.format_tokens(auto.get("tokens", 0)) if auto.get("tokens") else ""
+            preview = note.splitlines()[0][:80] if note else (f"{len(auto.get('touched') or [])} touched files" if auto else "")
+            meta = " · ".join(x for x in (ts, f"~{tok}" if tok else "") if x)
+            print(f"  {lid:<24} [{meta}]  {preview}")
+        return 0
+
+    if cmd == "show":
+        lid = rest[0] if rest else _infer_lane(r)
+        if not lid or not _is_lane(r, lid):
+            print("lane handoff show: specify a valid lane id (or run inside a lane).", file=sys.stderr)
+            return 2
+        return _show(r, lid)
+
+    if cmd == "clear":
+        lid = rest[0] if rest else _infer_lane(r)
+        if not lid or not _is_lane(r, lid):
+            print("lane handoff clear: specify a valid lane id (or run inside a lane).", file=sys.stderr)
+            return 2
+        removed = cs.clear_handoff(r.cache, lid)
+        print(f"Cleared ephemeral handoff for '{lid}'." if removed else f"No handoff to clear for '{lid}'.")
+        return 0
+
+    if cmd == "save":
+        if not rest:
+            print('Usage: lane handoff save [<lane>] "<note>" | -', file=sys.stderr)
+            return 2
+        if len(rest) >= 2 and _is_lane(r, rest[0]):
+            lid = rest[0]
+            text_arg = " ".join(rest[1:])
+        else:
+            lid = _infer_lane(r)
+            text_arg = " ".join(rest)
+        if not lid or not _is_lane(r, lid):
+            print("lane handoff save: specify a valid lane id (or run inside a lane).", file=sys.stderr)
+            return 2
+        note = sys.stdin.read() if text_arg.strip() == "-" else text_arg
+        note = note.strip()
+        if not note:
+            print("lane handoff save: note cannot be empty.", file=sys.stderr)
+            return 2
+        cid = os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or ""
+        info = cs.read_antigravity_context(cid) if cid else None
+        cs.save_handoff_note(r.cache, lid, note, conversation_id=cid, tokens=(info or {}).get("tokens", 0))
+        print(f"Saved ephemeral handoff for '{lid}' (will inject automatically on next fresh session or after /compact).")
+        return 0
+
+    # Shorthand: `lane handoff <lane>` -> show
+    if _is_lane(r, cmd):
+        return _show(r, cmd)
+
+    print(f"lane handoff: unknown subcommand '{cmd}'. Use show, save, clear, or list.", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

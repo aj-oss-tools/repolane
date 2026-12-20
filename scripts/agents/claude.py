@@ -84,7 +84,9 @@ class ClaudeAdapter(AgentAdapter):
         malformed = kind == PRE_TOOL and cwd is not None and (not isinstance(cwd, str) or "\x00" in cwd)
         cwd = cwd if isinstance(cwd, str) and cwd and "\x00" not in cwd else None
         tool = _pre_tool(data) if kind == PRE_TOOL else _post_tool(data) if kind == POST_TOOL else None
-        return Event(kind, cwd, data.get("session_id"), tool, data.get("name", "") if kind == LANE_ENTER else "", malformed)
+        tp = data.get("transcript_path")
+        extra = {"transcript_path": tp} if isinstance(tp, str) and tp else None
+        return Event(kind, cwd, data.get("session_id"), tool, data.get("name", "") if kind == LANE_ENTER else "", malformed, extra)
 
     def format_decision(self, event, d):
         if d.kind == Decision.REFUSE: return Reply(stderr=d.text, code=1)

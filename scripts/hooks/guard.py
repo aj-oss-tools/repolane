@@ -2536,6 +2536,10 @@ if event == PRE_TOOL:
                 target = first_arg(w, j)
                 if target and target != cur:
                     deny(event, OTHER_LANE_MSG.format(what=f"lane {name}", target=target, cur=cur))
+            if cur and name == "handoff":
+                ha = [a for a in w[j:] if not a.startswith("-")]
+                if len(ha) >= 2 and ha[0] in ("save", "clear") and ha[1] != cur and os.path.exists(f"{LANES_DIR}/{ha[1]}.md"):
+                    deny(event, OTHER_LANE_MSG.format(what=f"lane handoff {ha[0]}", target=ha[1], cur=cur))
             if name == "init" and "--agent" in w: deny(event, OWNER_ONLY_MSG.format(what="lane init --agent"))
             if name in ("enter", "leave"):
                 if AGENT.has(Capability.ENTER_LANE):
@@ -2967,6 +2971,93 @@ def keep_rules(lane, where, spec, every_step=False):
              "memories go through lane-memory; __OWNER__ chooses the scope"]
     rules += [ON_REFUSAL] if every_step else ["old checkout paths in earlier turns are frozen copies; they all mean this worktree now"]
     return R.words(head + "\n" + "".join(f"  - {r}\n" for r in rules) + "Its spec:\n") + spec
+_CS_MOD = None
+def _cs_mod():
+    global _CS_MOD
+    if _CS_MOD is not None:
+        return _CS_MOD
+    sdir = os.path.join(PRODUCT, "scripts")
+    sys.path.insert(0, sdir)
+    try:
+        import context_state as _m
+        _CS_MOD = _m
+        return _m
+    except Exception:
+        return None
+    finally:
+        if sys.path and sys.path[0] == sdir:
+            sys.path.pop(0)
+
+
+def _live_ctx():
+    """Best-effort live context usage from the active transcript (Antigravity or Claude Code), or None."""
+    _cs = _cs_mod()
+    if _cs is None:
+        return None
+    extra = payload.extra or {}
+    if AGENT.name == "antigravity":
+        cid = extra.get("conversationId") or payload.session_id
+        return _cs.read_antigravity_context(cid) if cid else None
+    tp = extra.get("transcript_path") or ""
+    return _cs.read_claude_context(tp, session_id=payload.session_id) if tp else None
+
+
+def _context_nudge(st, lane_id):
+    """Return a one-time threshold nudge string if live context crossed context_warn_tokens, else ''."""
+    if st.get("ctx_warned"):
+        return ""
+    _cs = _cs_mod()
+    if _cs is None:
+        return ""
+    thresh = _cs.warn_threshold(R.config)
+    if thresh <= 0:
+        return ""
+    tokens = st.get("ctx_tokens") or 0
+    if tokens < thresh:
+        info = _live_ctx()
+        if info and info.get("tokens"):
+            tokens = info["tokens"]
+            st["ctx_tokens"] = tokens
+            st["ctx_model"] = info.get("model") or ""
+            st["ctx_updated_at"] = info.get("updated_at") or 0
+    if tokens < thresh:
+        return ""
+    st["ctx_warned"] = True
+    tok_s, thr_s = _cs.format_tokens(tokens), _cs.format_tokens(thresh)
+    if lane_id:
+        return (f"[lane] Context is ~{tok_s} tokens (threshold: {thr_s}). Consider checking `lane handoff show {lane_id}`, "
+                f"merging still-active constraints/open questions with `lane handoff save {lane_id} \"<note>\"` "
+                f"(promote durable rules to `lane-memory`), and running `/compact` or starting a fresh thread.")
+    return f"[lane] Context is ~{tok_s} tokens (threshold: {thr_s}). Consider running `/compact` or starting a fresh thread."
+
+
+def _record_auto_handoff(touched=None):
+    """Persist live context tokens in session state and update deterministic auto-handoff if inside a lane."""
+    _cs = _cs_mod()
+    if _cs is None:
+        return
+    info = _live_ctx()
+    st, sp = sess_state(sess_key(payload))
+    changed = False
+    if info and info.get("tokens"):
+        st["ctx_tokens"] = info["tokens"]
+        st["ctx_model"] = info.get("model") or ""
+        st["ctx_updated_at"] = info.get("updated_at") or 0
+        changed = True
+    if changed:
+        sess_save(st, sp)
+    if cur and os.path.exists(f"{LANES_DIR}/{cur}.md"):
+        cid = (payload.extra or {}).get("conversationId") or payload.session_id or ""
+        _cs.update_auto_handoff(
+            CACHE, cur,
+            tokens=(info or {}).get("tokens") or st.get("ctx_tokens") or 0,
+            model=(info or {}).get("model") or st.get("ctx_model") or "",
+            conversation_id=cid,
+            touched=sorted(touched) if touched else None,
+            recent_prompts=(info or {}).get("recent_prompts"),
+        )
+
+
 # --------------------------------------------------------- UserPromptSubmit: one-line state
 if event == PROMPT:
     AGENT.record_session(payload, cur, CACHE)
@@ -2995,9 +3086,20 @@ if event == PROMPT:
         spec_path = f"{LANES_DIR}/{cur}.md" if R.workspace else f"registry/lanes/{cur}.md"
         if _once:
             pre = ""
+            st_dirty = False
             if cur not in st["mem"]:
-                st["mem"].append(cur); sess_save(st, sp)
+                st["mem"].append(cur); st_dirty = True
                 pre = memory_brief(cur) + "\n\n"
+            if not st.get("handoff_sent"):
+                _cs = _cs_mod()
+                if _cs is not None:
+                    ho = _cs.format_handoff_for_prompt(CACHE, cur, current_cid=payload.session_id or "")
+                    if ho: pre += ho + "\n\n"
+                st["handoff_sent"] = True; st_dirty = True
+            nudge = _context_nudge(st, cur)
+            if nudge:
+                pre += nudge + "\n\n"; st_dirty = True
+            if st_dirty: sess_save(st, sp)
             context(event, pre + f"STATE of lane {cur} (every repo in it; * = where you are: {rel}). Report state only in this form:\n"
                            + state_block(cur, cwd) + R.words(how) +
                            R.words(f"\nSpec: {spec_path}. Never mention repos/ or the old checkouts."))
@@ -3016,6 +3118,12 @@ if event == PROMPT:
         bh = _h(brief)
         if st.get("brief_hash") != bh:
             parts.append(brief); st["brief_hash"] = bh; dirty = True
+        if not st.get("handoff_sent"):
+            _cs = _cs_mod()
+            if _cs is not None:
+                ho = _cs.format_handoff_for_prompt(CACHE, cur, current_cid=(payload.extra or {}).get("conversationId") or payload.session_id or "")
+                if ho: parts.append(ho)
+            st["handoff_sent"] = True; dirty = True
         sent_rules = st.setdefault("sent_rules", [])
         for r in st.get("rules", []):
             if r not in sent_rules:
@@ -3026,6 +3134,9 @@ if event == PROMPT:
         sh = _h(state_msg)
         if st.get("state_hash") != sh:
             parts.append(state_msg); st["state_hash"] = sh; dirty = True
+        nudge = _context_nudge(st, cur)
+        if nudge:
+            parts.append(nudge); dirty = True
         if not parts:
             answer(event, Decision.none())
         if dirty: sess_save(st, sp)
@@ -3035,23 +3146,35 @@ if event == PROMPT:
             context(event, f"[lane] at the dispatcher root, no lane entered. If this request is code work on a repo, {P('offer_lane')}; do not edit "
                            f"code from here.")
         st, sp = sess_state(sess_key(payload))
+        parts, dirty = [], False
         if not st.get("root_sent"):
             wds = R.workspace_dirs()
             wd_note = f" · workspace_dirs: {', '.join(wds)} (no lane needed)" if wds else ""
-            st["root_sent"] = True; sess_save(st, sp)
-            context(event, f"[lane] Workspace root · owner: __OWNER__{wd_note}. Skills in {AGENT.skills_dir or '.agents/skills'}/ handle lanes (use ~/.local/bin/lane* if not on PATH).")
+            st["root_sent"] = True; dirty = True
+            parts.append(f"[lane] Workspace root · owner: __OWNER__{wd_note}. Skills in {AGENT.skills_dir or '.agents/skills'}/ handle lanes (use ~/.local/bin/lane* if not on PATH).")
+        nudge = _context_nudge(st, None)
+        if nudge:
+            parts.append(nudge); dirty = True
+        if dirty: sess_save(st, sp)
+        if parts:
+            context(event, "\n\n".join(parts))
     answer(event, Decision.none())
 
 # --------------------------------------------------------------- PreCompact: keep the spec
 if event == PRE_COMPACT:
-    # The conversation is about to lose its context, so the once-per-session briefs (memory index, a repo's rules)
-    # have to be injected again. This used to hang off SessionStart/compact, but SessionStart is wired to
-    # scripts/session-start, never to this file, so the branch was dead.
+    # The conversation is about to lose its context, so save a deterministic handoff snapshot first and clear the
+    # once-per-session cache so memory index, repo rules, and any ephemeral handoff re-inject cleanly after compaction.
+    _record_auto_handoff()
     try: os.remove(sess_file(payload.session_id))
     except OSError: pass
     if cur and os.path.exists(f"{LANES_DIR}/{cur}.md"):
         spec = open(f"{LANES_DIR}/{cur}.md").read()
-        context(event, keep_rules(cur, cwd, spec))
+        extra_ho = ""
+        _cs = _cs_mod()
+        if _cs is not None:
+            ho = _cs.format_handoff_for_prompt(CACHE, cur, current_cid="")
+            if ho: extra_ho = "\n\n" + ho
+        context(event, keep_rules(cur, cwd, spec) + extra_ho)
     sys.exit(0)
 
 def log_session(what):
@@ -3101,7 +3224,15 @@ if event == SESSION_END:
 # Stop fires after every turn, so it only writes the same state line (identical lines are not repeated), and only once the
 # agent is idle. It is not a session end: the session cache and any tidying wait.
 if event == TURN_END:
-    if (payload.extra or {}).get("fullyIdle"): log_session("turn ended")
+    if (payload.extra or {}).get("fullyIdle"):
+        _touched = set()
+        if cur:
+            _tf = f"{LANES}/{cur}/.touched"
+            if os.path.exists(_tf):
+                try: _touched = {os.path.relpath(l.strip(), f"{LANES}/{cur}") for l in open(_tf) if l.strip()}
+                except OSError: pass
+        log_session("turn ended")
+        _record_auto_handoff(_touched)
     answer(event, Decision.none())
 
 # ------------------------------------------------- WorktreeCreate: EnterWorktree(name="<id>/<repo>")
