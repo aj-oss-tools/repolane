@@ -159,6 +159,6 @@ if sed -n '/^## Findings/,/^## /{/^## Findings/d;/^## /d;p;}' "$f" | grep -q '^-
   sed -n '/^## Findings/,/^## /{/^## Findings/d;/^## /d;p;}' "$f" | grep '^- ' | sed 's/^/   /'
   echo "   Anything still true after this ships belongs in repo memory — lane-memory draft <slug> then lane-memory file <slug> repo <repo>."
 fi
-rm -f "$CACHE/handoff/$id.json"
+rm -f "$CACHE_DIR/handoff/$id.json"
 lane_set_status "$id" done; mkdir -p "$LANES_DIR/done"; mv "$f" "$LANES_DIR/done/"; "$PRODUCT/scripts/lane-workspace" >/dev/null
 refresh_guards; echo "done: $id -> registry/lanes/done/"

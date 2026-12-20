@@ -372,7 +372,7 @@ class AntigravityAdapter(AgentAdapter):
     def exclude_workspace(self, product, ad):
         from agents import antigravity_setup
         super().exclude_workspace(product, ad)
-        antigravity_setup.exclude(ad, [f"/{antigravity_setup.HOOK_FILE}", f"/{antigravity_setup.RULES_FILE}"])
+        antigravity_setup.exclude(ad, [f"/{antigravity_setup.HOOK_FILE}", f"/{antigravity_setup.RULES_FILE}", f"/{antigravity_setup.PLUGIN_DIR}/"])
 
     def install_lane(self, layout, folder, lane_id, memory):
         from agents import antigravity_setup
