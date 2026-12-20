@@ -2774,7 +2774,12 @@ if event == PRE_TOOL:
                         lane_t = _lane_id(r)
                         if lane_t and lane_t != cur:
                             deny(event, REACH_MSG.format(lane=lane_t) if not cur else STAY_MSG.format(cur=cur))
-                        o = None if (kind == "cmd" and _is_user_bin_cmd(a)) else outside_of(a, resolve=kind != "cmd", real=None if kind == "cmd" else r)
+                        if kind == "cmd" and _is_user_bin_cmd(a):
+                            o = None
+                        elif kind != "cmd" and AGENT.runtime_path_mode(r, payload) == "rw":
+                            o = None
+                        else:
+                            o = outside_of(a, resolve=kind != "cmd", real=None if kind == "cmd" else r)
                         if o: deny(event, OUTSIDE_MSG.format(what=o) + ref_hint(o, cur))
                         if a == REPOS or a.startswith(REPOS + "/"): in_mirror = True
                     if base == REPOS or base.startswith(REPOS + "/"): in_mirror = True

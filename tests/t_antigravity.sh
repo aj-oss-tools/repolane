@@ -170,6 +170,10 @@ assert_eq "read_file active conversation brain: auto_approve" auto_approve "$(D 
 assert_eq "write_file active conversation brain: auto_approve" auto_approve "$(D "$LR" write_file "$(p "$G/antigravity/brain/c1/plan.md")")"
 assert_eq "secret inside active brain is still denied" deny "$(D "$LR" read_file "$(p "$G/antigravity/brain/c1/.env")")"
 assert_eq "symlink escaping active brain to oauth_creds is denied" deny "$(D "$LR" read_file "$(p "$G/antigravity/brain/c1/escape.json")")"
+assert_eq "run_command writing into active conversation brain: allow" allow "$(D "$LR" run_command "$(c "cp a.txt $G/antigravity/brain/c1/diagram.png")")"
+assert_eq "run_command writing into another conversation brain: deny" deny "$(D "$LR" run_command "$(c "cp a.txt $G/antigravity/brain/other/diagram.png")")"
+assert_eq "run_command reading .env inside active brain: deny" deny "$(D "$LR" run_command "$(c "cat $G/antigravity/brain/c1/.env")")"
+assert_eq "run_command reading symlink escaping active brain: deny" deny "$(D "$LR" run_command "$(c "cat $G/antigravity/brain/c1/escape.json")")"
 assert_eq "~/.gemini cannot become a reference" deny "$(D "$WS" run_command "$(c "lane-ref L1 add $G why")")"
 echo "-- tools nobody mapped (path-typed keys judged; prose/meta tools pass)"
 u(){ python3 -c 'import json,sys;print(json.dumps({sys.argv[1]:sys.argv[2]}))' "$1" "$2"; }
