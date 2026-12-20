@@ -54,7 +54,8 @@ _STANDALONE_SECRET = re.compile(
     re.I,
 )
 _PRE_APPROVED = ("lane-merge-plan", "lane-status", "lane-brief", "lane-find", "lane-menu", "lane-sessions", "lane-env-check", "lane-env-keys",
-                 "lane-memory list", "lane-memory show", "lane-memory audit", "lane-memory goal", "lane-memory draft")
+                 "lane-memory list", "lane-memory show", "lane-memory audit", "lane-memory goal", "lane-memory draft",
+                 "lane-handoff show", "lane-handoff list")
 # What a rule in registry/rules.yaml may call a tool, beyond agy's own name and the neutral kind: Claude Code's names keep working.
 _RULE_NAMES = {"Bash": ToolKind.SHELL, "Read": ToolKind.READ, "Edit": ToolKind.WRITE, "Write": ToolKind.WRITE, "MultiEdit": ToolKind.WRITE,
                "NotebookEdit": ToolKind.WRITE, "Grep": ToolKind.SEARCH, "Glob": ToolKind.LIST}

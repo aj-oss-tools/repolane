@@ -23,6 +23,7 @@ PRODUCT = os.path.dirname(SCRIPTS)
 sys.path.insert(0, SCRIPTS)
 import roots as _roots  # noqa: E402
 import agents as _agents  # noqa: E402
+import context_state as _cs  # noqa: E402
 sys.path.pop(0)
 
 APP_URI = "ui://repolane/panel.html"
@@ -268,6 +269,17 @@ def _workspace_snapshot(ws_path, active_lane=None, selected_lane=None):
             total_dirty = sum(x["dirty"] for x in repos)
             total_ahead = sum(x["ahead"] for x in repos)
             total_behind = sum(x["behind"] for x in repos)
+            ho_raw = _cs.load_handoff(r.cache, lid)
+            ho = None
+            if ho_raw:
+                ho_auto = ho_raw.get("auto") if isinstance(ho_raw.get("auto"), dict) else {}
+                ho = {
+                    "note": (ho_raw.get("note") or "").strip(),
+                    "note_updated_at": ho_raw.get("note_updated_at") or "",
+                    "auto_updated_at": ho_auto.get("updated_at") or "",
+                    "tokens": int(ho_auto.get("tokens") or 0),
+                    "touched": ho_auto.get("touched") or [],
+                }
             lanes.append({
                 "id": lid,
                 "status": meta["status"],
@@ -275,6 +287,7 @@ def _workspace_snapshot(ws_path, active_lane=None, selected_lane=None):
                 "goal": meta["goal"],
                 "resume_note": meta["resume_note"],
                 "findings": meta["findings"],
+                "handoff": ho,
                 "path": lane_dir,
                 "spec_path": spec_path,
                 "repos": repos,
@@ -314,6 +327,25 @@ def _workspace_snapshot(ws_path, active_lane=None, selected_lane=None):
                 managed_repos.append(entry)
 
     conversations = _recent_conversations(r)
+    # Live context meter: check the current/most-recent conversation's transcript (best-effort, <5ms)
+    thresh = _cs.warn_threshold(r.config)
+    live_ctx = {"tokens": 0, "threshold": thresh, "over_threshold": False, "model": "", "conversation_id": ""}
+    cand_cids = []
+    for c in conversations[:3]:
+        if c.get("id") and c["id"] not in cand_cids:
+            cand_cids.append(c["id"])
+    for cid in cand_cids:
+        info = _cs.read_antigravity_context(cid)
+        if info and info.get("tokens"):
+            toks = int(info["tokens"])
+            live_ctx = {
+                "tokens": toks,
+                "threshold": thresh,
+                "over_threshold": bool(thresh > 0 and toks >= thresh),
+                "model": info.get("model") or "",
+                "conversation_id": cid,
+            }
+            break
     # Pick spotlight lane
     focus_id = selected_lane or active_lane or (active_lanes[0]["id"] if active_lanes else (lanes[0]["id"] if lanes else None))
 
@@ -326,6 +358,7 @@ def _workspace_snapshot(ws_path, active_lane=None, selected_lane=None):
             "managed_repos": managed_repos,
             "active_lane": active_lane,
         },
+        "context": live_ctx,
         "focus_lane_id": focus_id,
         "lanes": lanes,
         "conversations": conversations,
@@ -427,6 +460,33 @@ def _detect_bound_lane(ws_path, conversation_id=None):
     return best
 
 
+def _workspace_activity_mtime(ws_path):
+    """Latest mtime across conversation ledger, session state files, and lane specs."""
+    best = 0.0
+    cache_dir = os.path.join(ws_path, ".repolane", "cache")
+    for p in (os.path.join(cache_dir, "conversations.jsonl"),):
+        try:
+            mt = os.path.getmtime(p)
+            if mt > best:
+                best = mt
+        except OSError:
+            pass
+    for sub in (os.path.join(cache_dir, "sessions"), os.path.join(ws_path, ".repolane", "registry", "lanes")):
+        try:
+            for entry in os.scandir(sub):
+                if not entry.is_file():
+                    continue
+                try:
+                    mt = entry.stat().st_mtime
+                    if mt > best:
+                        best = mt
+                except OSError:
+                    continue
+        except OSError:
+            pass
+    return best
+
+
 class RepolaneMcpServer:
     def __init__(self, start_workspace, html_path):
         self.default_ws, self.active_lane = _detect_context(start_workspace or os.getcwd())
@@ -441,7 +501,8 @@ class RepolaneMcpServer:
         if self.default_ws:
             return self.default_ws, self.active_lane, workspaces
         if workspaces:
-            return workspaces[0]["path"], None, workspaces
+            best_w = max(workspaces, key=lambda w: _workspace_activity_mtime(w["path"]))
+            return best_w["path"], None, workspaces
         return None, None, []
 
     def _build_state(self, workspace=None, lane=None, conversation=None):
@@ -527,6 +588,35 @@ class RepolaneMcpServer:
                 },
                 "_meta": {"ui": {"visibility": ["app"]}},
             },
+            {
+                "name": "repolane_save_handoff",
+                "title": "Save ephemeral lane handoff",
+                "description": "App-only save of a temporary per-lane handoff note (separate from curated memory).",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "workspace": {"type": "string"},
+                        "lane": {"type": "string"},
+                        "note": {"type": "string"},
+                    },
+                    "required": ["lane", "note"],
+                },
+                "_meta": {"ui": {"visibility": ["app"]}},
+            },
+            {
+                "name": "repolane_clear_handoff",
+                "title": "Clear ephemeral lane handoff",
+                "description": "App-only removal of a lane's temporary handoff note.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "workspace": {"type": "string"},
+                        "lane": {"type": "string"},
+                    },
+                    "required": ["lane"],
+                },
+                "_meta": {"ui": {"visibility": ["app"]}},
+            },
         ]
 
     def _call_tool(self, name, args):
@@ -578,6 +668,31 @@ class RepolaneMcpServer:
                 os.remove(target)
             state = self._build_state(ws_path)
             return {"content": [{"type": "text", "text": f"Discarded draft {fname}."}], "structuredContent": state}
+
+        if name == "repolane_save_handoff":
+            lid = args.get("lane", "")
+            note = (args.get("note") or "").strip()
+            if not LANE_ID_RE.match(lid) or not note:
+                return {"isError": True, "content": [{"type": "text", "text": "Invalid lane id or empty handoff note."}]}
+            ws_path, _, _ = self._resolve_workspace(args.get("workspace"))
+            if not ws_path:
+                return {"isError": True, "content": [{"type": "text", "text": "Workspace not found."}]}
+            r = _roots.Roots(PRODUCT, env={"LANE_WORKSPACE": ws_path})
+            _cs.save_handoff_note(r.cache, lid, note)
+            state = self._build_state(ws_path, lid)
+            return {"content": [{"type": "text", "text": f"Saved ephemeral handoff for {lid}."}], "structuredContent": state}
+
+        if name == "repolane_clear_handoff":
+            lid = args.get("lane", "")
+            if not LANE_ID_RE.match(lid):
+                return {"isError": True, "content": [{"type": "text", "text": "Invalid lane id."}]}
+            ws_path, _, _ = self._resolve_workspace(args.get("workspace"))
+            if not ws_path:
+                return {"isError": True, "content": [{"type": "text", "text": "Workspace not found."}]}
+            r = _roots.Roots(PRODUCT, env={"LANE_WORKSPACE": ws_path})
+            _cs.clear_handoff(r.cache, lid)
+            state = self._build_state(ws_path, lid)
+            return {"content": [{"type": "text", "text": f"Cleared ephemeral handoff for {lid}."}], "structuredContent": state}
 
         return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
 

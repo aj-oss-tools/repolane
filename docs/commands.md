@@ -40,6 +40,7 @@ non-interactive run never deletes, only reports what it found.
 | `lane brief <id>` | catch up on one piece of work |
 | `lane board` | the same thing in a browser — see [`docs/board.md`](board.md) |
 | `lane mcp` | run the Repolane MCP App server (stdio) for the Antigravity side panel and sidebar |
+| `lane plugin install\|uninstall\|status` | install or manage the global Antigravity sidebar plugin (`~/.gemini/config/plugins/repolane/`); workspace plugins are wired automatically |
 | `lane audit` | branches that look finished or stale |
 | `lane sessions <repo\|id>` | past conversations of the workspace's agent, and how to pick each one up — for a repo, unions every live and finished lane worktree, and notes Claude Code conversations still sitting at its pre-Repolane checkout, not yet `lane import`ed. In an Antigravity workspace each one says where it is picked up: `agy --conversation <id>`, the app or the IDE |
 | `lane find <text>` | which lane touched this file, branch, commit or note |
@@ -62,6 +63,7 @@ same rules as a command you typed yourself.
 | | |
 |---|---|
 | `lane note` | write something worth remembering — you pick the scope |
+| `lane handoff [show\|save\|clear\|list] [<id>]` | view, save, or clear a lane's ephemeral session handoff (separate from curated memory; auto-injected on fresh sessions and after `/compact`) |
 
 Nothing is written silently. Claude drafts the memory, then asks whether it belongs in `pref`,
 `cross`, `repo` or `lane`, chosen by how long it stays true. See

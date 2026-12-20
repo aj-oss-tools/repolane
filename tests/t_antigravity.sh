@@ -50,6 +50,10 @@ LR="$WS/lanes/L1"; WT="$LR/api"
 for d in "$WS" "$LR" "$WT"; do
   for f in .agents/hooks.json AGENTS.md; do assert "${d#"$T"/}/$f" test -f "$d/$f"; done
 done
+assert "ws/.agents/plugins/repolane/mcp_config.json" test -f "$WS/.agents/plugins/repolane/mcp_config.json"
+assert "ws/lanes/L1/.agents/plugins/repolane/mcp_config.json" test -f "$LR/.agents/plugins/repolane/mcp_config.json"
+assert "worktree does not duplicate plugin folder" test ! -e "$WT/.agents/plugins/repolane"
+assert_contains "workspace plugin scopes --workspace to WS" "$(cat "$WS/.agents/plugins/repolane/mcp_config.json")" "$WS"
 assert_eq "a worktree's git status stays clean" "" "$(git -C "$WT" status --porcelain)"
 assert_contains "excluded by a pattern anchored to the top" "$(cat "$(git -C "$WT" rev-parse --git-common-dir)/info/exclude")" "/.agents/hooks.json"
 assert_contains "the lane's rules name it" "$(cat "$WT/AGENTS.md")" "# Lane L1"
@@ -432,6 +436,32 @@ assert_contains "mcp tools/list exposes repolane_panel" "$OUT" '"name": "repolan
 assert_contains "mcp repolane_refresh detects bound_lane L1" "$OUT" '"active_lane": "L1"'
 assert_contains "mcp resources/read serves panel HTML" "$OUT" 'text/html;profile=mcp-app'
 (cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT -u ANTIGRAVITY_ROOT_CONVERSATION_ID ANTIGRAVITY_CONVERSATION_ID=bind1 lane leave >/dev/null 2>&1)
+
+echo "-- context meter, threshold nudge, and ephemeral handoff"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT lane handoff save L1 "avoid legacy wrapper; next: wire key cache" </dev/null 2>&1); RC=$?
+assert_eq "lane handoff save exits 0" 0 "$RC"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT lane handoff show L1 </dev/null 2>&1)
+assert_contains "lane handoff show prints saved note" "$OUT" "avoid legacy wrapper"
+assert_eq "cross-lane handoff save from L1 targeting T1 is denied" deny "$(D "$LR" run_command "$(c 'lane handoff save T1 "nope"')")"
+# Fresh conversation c_ho1 receives the ephemeral handoff once, then dedupes it on step 1
+c_ho=$(ctx "$LR" c_ho1 0)
+assert_contains "fresh session receives EPHEMERAL HANDOFF once" "$c_ho" "EPHEMERAL HANDOFF"
+assert_contains "handoff includes saved note text" "$c_ho" "avoid legacy wrapper"
+assert_eq "handoff is NOT repeated on unchanged next step" "{}" "$(H "$LR" user-prompt-submit "$(inv "$LR" c_ho1 1)")"
+# Context threshold nudge: write a fake Antigravity transcript with 160k tokens (> 140k default)
+mkdir -p "$G/antigravity/brain/c_ho1/.system_generated/logs"
+printf '{"type":"USER_INPUT","content":"implement tenant key cache"}\n{"type":"PLANNER_RESPONSE","model":"gemini-4-neon-medium","input_tokens":5000,"cache_read_tokens":155000,"output_tokens":300}\n' \
+  > "$G/antigravity/brain/c_ho1/.system_generated/logs/transcript.jsonl"
+c_warn=$(ANTIGRAVITY_APP_DATA_DIR="$G/antigravity" ctx "$LR" c_ho1 2)
+assert_contains "crossing 140k threshold fires one-time context nudge" "$c_warn" "Context is ~160k tokens"
+assert_contains "nudge suggests lane handoff save and /compact" "$c_warn" "lane handoff save L1"
+assert_eq "context nudge does NOT repeat on subsequent step" "{}" "$(ANTIGRAVITY_APP_DATA_DIR="$G/antigravity" H "$LR" user-prompt-submit "$(inv "$LR" c_ho1 3)")"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT lane handoff save L1 "rev2: keep constraint; wire key cache" </dev/null 2>&1); RC=$?
+assert_eq "second lane handoff save archives prior revision in history" "1" "$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(len(d.get("history",[])))' "$WS/.repolane/cache/handoff/L1.json")"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT lane handoff clear L1 </dev/null 2>&1); RC=$?
+assert_eq "lane handoff clear exits 0" 0 "$RC"
+OUT=$(cd "$WS" && env -u LANE_WORKSPACE -u LANE_PRODUCT lane plugin status </dev/null 2>&1); RC=$?
+assert_eq "lane plugin status exits 0" 0 "$RC"
 
 echo "-- a claude session in the same workspace"
 cl(){ python3 -c 'import json,sys;print(json.dumps({"hook_event_name":"PreToolUse","session_id":"x","cwd":sys.argv[1],"tool_name":sys.argv[2],"tool_input":json.loads(sys.argv[3])}))' "$1" "$2" "$3"; }
