@@ -1,0 +1,7 @@
+{
+  "name": "Repolane",
+  "description": "Live multi-repo lane status, goals, context meter, ephemeral handoffs, per-repo git state, and memory drafts in the Antigravity side pane and sidebar.",
+  "author": "Repolane",
+  "homepage": "https://repolane.dev",
+  "repository": "https://github.com/aj-oss-tools/repolane"
+}

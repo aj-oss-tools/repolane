@@ -107,9 +107,18 @@ lane leave         # unbinds this conversation and returns to the workspace root
 
 `lane enter <id>` is gated by an explicit `ask` approval prompt so an agent can never silently switch lanes. Once approved, `bound_lane` is stored in `.repolane/cache/sessions/<conversation-id>.json`, and every hook in that conversation immediately enforces the exact same guardrails as a folder-opened lane session: writes inside `lanes/<id>/` are auto-approved, sibling lanes and secrets stay denied, and `PreInvocation` injects the lane's Goal, `STATE`, and a `lanes/<id>/<repo>/` path hint. A session opened directly inside `lanes/<id>/` cannot switch lanes with `lane enter`.
 
-## Repolane Side Panel (`lane mcp`)
+## Repolane Side Panel (`lane mcp` & auto-wired plugin)
 
-Repolane ships a zero-dependency stdio MCP App server (`lane mcp`) for Antigravity's side pane (`aux_pane`) and global sidebar (`global`). It displays the active lane, clamped Goal (with inline editing), Next Step & Resume Note, per-repo branch/dirty/ahead status, pending memory drafts, and an **Enter lane** button — automatically adapting to Antigravity's Light/Dark theme, auto-refreshing silently every 4 seconds (zero LLM tokens), and syncing live when you run `lane enter <id>` or `lane leave`.
+Repolane ships a zero-dependency stdio MCP App server (`lane mcp`) and bundles the Antigravity plugin manifest (`plugin.json`, `mcp_config.json`, `assets/logo.svg`). `lane init --agent antigravity`, `lane start`, `lane resume`, and `lane upgrade` automatically install the workspace-scoped plugin into `.agents/plugins/repolane/` at the workspace root and every lane root — scoped to that folder with `--workspace` and kept out of git — so Antigravity App and IDE discover the **Repolane** side panel automatically with zero manual setup. To also add Repolane to Antigravity's global left sidebar across all workspaces, run `lane plugin install`.
+
+The panel displays the active lane, clamped Goal (with inline editing), Next Step & Resume Note, **live Context Meter** (turns ochre past `context_warn_tokens`, default `140000`), **Ephemeral Handoff** card (with merge-aware **Summarize**, **Edit**, and **Clear**), per-repo branch/dirty/ahead status, pending memory drafts, an inline workspace switcher, and an **Enter lane** button — adapting to Antigravity's Light/Dark theme, auto-refreshing silently every 4 seconds (zero LLM tokens), and syncing live with `lane enter <id>` / `lane leave`.
+
+## Context meter, threshold nudge, and ephemeral handoff (`lane handoff`)
+
+Long conversations quietly drift into 200k–400k+ tokens and lose temporary working constraints on `/compact` or a fresh thread. Repolane adds a zero-LLM two-tier workflow (supported on both Antigravity and Claude Code):
+
+- **Live context tracking & one-time nudge:** Reads token usage from the tail of the active transcript (<5ms, fail-open, 0 LLM tokens). Once live context crosses `context_warn_tokens` in `.repolane/config.yml` (default `140000`; `0` disables), Repolane injects a **single** deduped nudge suggesting saving an ephemeral handoff and running `/compact` or opening a fresh thread.
+- **Ephemeral handoff (`lane handoff`):** Separate from curated `.repolane/memory/`, stored under `.repolane/cache/handoff/<lane>.json` (auto-updated deterministically on `Stop` / `PreCompact`, with up to 3 prior note revisions kept locally as a safety net, and auto-cleared on `lane done`). Injected once on the first turn of a fresh session or after compaction.
 
 ## What is shared
 

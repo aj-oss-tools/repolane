@@ -94,6 +94,26 @@ def rules_text(product, lane_id, layout):
     return f"{MARKER}\n{text}"
 
 
+PLUGIN_DIR = ".agents/plugins/repolane"
+
+
+def install_plugin(product, target_dir, workspace_path=None):
+    """Write Repolane's Antigravity MCP App plugin files (plugin.json, mcp_config.json, assets/logo.svg)."""
+    tpl_dir = os.path.join(product, "templates", "antigravity", "plugin")
+    if not os.path.isdir(tpl_dir):
+        return False
+    with open(os.path.join(tpl_dir, "plugin.json"), encoding="utf-8") as fh:
+        plugin_json = fh.read()
+    with open(os.path.join(tpl_dir, "assets", "logo.svg"), encoding="utf-8") as fh:
+        logo_svg = fh.read()
+    args = ["mcp", "--workspace", os.path.abspath(workspace_path)] if workspace_path else ["mcp"]
+    mcp_cfg = {"mcpServers": {"repolane": {"command": launcher(product), "args": args}}}
+    _write(os.path.join(target_dir, "plugin.json"), plugin_json)
+    _write(os.path.join(target_dir, "assets", "logo.svg"), logo_svg)
+    _write(os.path.join(target_dir, "mcp_config.json"), json.dumps(mcp_cfg, indent=2) + "\n")
+    return True
+
+
 def install_folder_files(product, ad, lane_id, layout, folder):
     hp, rp = f"{folder}/{HOOK_FILE}", f"{folder}/{RULES_FILE}"
     if _tracked(folder, HOOK_FILE) or (os.path.exists(hp) and not _ours_hooks(hp)):
@@ -105,7 +125,12 @@ def install_folder_files(product, ad, lane_id, layout, folder):
     else:
         print(f"note: {folder} has its own {RULES_FILE}, which is kept. A session there gets Repolane's rules from the hook, each step, "
               f"and not up front.", file=sys.stderr)
-    return [f"/{HOOK_FILE}", f"/{RULES_FILE}"]
+    rels = [f"/{HOOK_FILE}", f"/{RULES_FILE}"]
+    is_ws_or_lane_root = (lane_id is None) or (os.path.realpath(folder) == os.path.realpath(f"{ad}/lanes/{lane_id}"))
+    if is_ws_or_lane_root and not _tracked(folder, f"{PLUGIN_DIR}/mcp_config.json"):
+        if install_plugin(product, f"{folder}/{PLUGIN_DIR}", workspace_path=folder):
+            rels.append(f"/{PLUGIN_DIR}/")
+    return rels
 
 
 def exclude(folder, rels):
