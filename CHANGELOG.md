@@ -10,6 +10,12 @@ written down. Inside a git checkout it also says how far past the release tag yo
 
 Nothing yet.
 
+## [0.15.1] — 2026-12-19
+
+### Fixed
+
+- **Shell commands can now read/write the active conversation's Antigravity artifact folder (`~/.gemini/antigravity/brain/<conversation-id>/`).** Previously, file tools (`read_file`/`write_file`) allowed the active conversation's brain directory while `run_command` blocked scripts rendering diagrams or images there. Other conversations' brains, read-only `~/.gemini/` paths, secrets, and escaping symlinks remain denied.
+
 ## [0.15.0] — 2026-12-18
 
 ### Added
